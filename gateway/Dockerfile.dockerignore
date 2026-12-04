@@ -1,0 +1,9 @@
+# The context is the whole repo; send only what the gateway image uses.
+*
+!gateway/nginx.conf
+!web
+web/node_modules
+web/dist
+# Vite reads .env files at build time and puts VITE_* values into the public bundle.
+web/.env*
+web/**/*.local

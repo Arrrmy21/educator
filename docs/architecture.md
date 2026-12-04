@@ -118,7 +118,7 @@ erDiagram
 | content_db | PostgreSQL | courses, lessons, enrollments, lesson_media | Content domain owns curriculum, enrollment, and lesson-media links |
 | media_db | PostgreSQL | media_items | Media Service owns upload state, processing status, storage keys |
 | Object storage | MinIO | HLS segments, images | S3-compatible, free, handles large binary files |
-| Cache | Redis | Sessions, hot data | JWT session blacklist, frequently accessed course listings, chunk metadata |
+| Cache | Redis | Sessions, hot data | Refresh tokens (stored hashed, single-use), frequently accessed course listings, chunk metadata |
 
 ## API Contracts
 
@@ -200,7 +200,7 @@ Consumers must be idempotent (upsert by entity ID, not blind insert). Delivery g
 | Content Service down | Can't browse or manage courses | Gateway returns 503; future enhancement: Redis cache for course listings |
 | Media Service down | No video/image delivery | Text content still available; gateway returns 503 for media routes |
 | Kafka down | Async events delayed | Sync paths unaffected; events replayed when Kafka recovers |
-| Redis down | No caching, token blacklist unavailable | Services fall back to DB queries; higher latency. JWT blacklist is best-effort — short access token expiry (15 min) bounds the blast radius |
+| Redis down | No caching, no refresh tokens | Services fall back to DB queries; higher latency. Login still returns an access token (no refresh cookie), refresh returns 503, logout clears the cookie but cannot revoke the token |
 | PostgreSQL (core_db) down | No auth, no progress | Critical — no mitigation beyond restart/failover |
 | PostgreSQL (content_db) down | No course data | Critical — no mitigation beyond restart/failover |
 | MinIO down | No media storage/streaming | Text content unaffected; uploads and streaming fail |
@@ -208,7 +208,7 @@ Consumers must be idempotent (upsert by entity ID, not blind insert). Delivery g
 ## Security
 
 - **Authentication**: JWT issued by Core Service, validated at the API Gateway
-- **Token lifecycle**: access token (15 min expiry) + refresh token (7 day expiry). The access token is returned in the response body and kept in browser memory only. The refresh token is set as an `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/api/v1/auth`, so page scripts cannot read it ([ADR-0004](adr/0004-web-frontend.md)). Client uses `POST /auth/refresh` to get a new access token. Refresh tokens are single-use (rotated on each refresh). Token blacklist in Redis is best-effort — short access token expiry is the primary security boundary.
+- **Token lifecycle**: access token (15 min expiry) + refresh token (7 day expiry). The access token is returned in the response body and kept in browser memory only. The refresh token is set as an `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/api/v1/auth`, so page scripts cannot read it ([ADR-0004](adr/0004-web-frontend.md)). Client uses `POST /auth/refresh` to get a new access token. Refresh tokens are single-use (rotated on each refresh). Access tokens are validated at the gateway without a database or Redis lookup and cannot be revoked; the 15-minute expiry bounds how long a stolen one stays useful.
 - **Authorization**: role-based (student, admin) checked in each service. Enrollment-restricted endpoints rely on `X-Enrollment-Verified` header set by the gateway after checking with Content Service.
 - **Secrets management**: environment variables, not in code or config files
 - **Data encryption**: TLS between client and gateway; internal network is trusted (Docker network)

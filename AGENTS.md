@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Online learning platform: three Go services behind an Nginx gateway, REST for sync calls, Kafka for async events.
+Online learning platform: three Go services behind an Nginx gateway, REST for sync calls, Kafka for async events. The web UI is a React SPA served by the gateway ([ADR-0004](docs/adr/0004-web-frontend.md)).
 Source of truth for design: `docs/architecture.md`, `docs/adr/`. Task list: `docs/plan.md`.
 
 ## Repository Layout
@@ -10,7 +10,8 @@ go.work              # Go workspace: one module per service
 core/                # Core Service (:8081) — auth, users, progress. Module: educator/core
 content/             # Content Service (:8082) — courses, lessons, enrollment. Module: educator/content
 media/               # Media Service (:8083) — upload, HLS transcoding, streaming. Module: educator/media
-gateway/             # Nginx config — routing, JWT check (auth_request), rate limiting, CORS, caching
+gateway/             # Nginx config + Dockerfile (builds web/ in) — routing, JWT check (auth_request), rate limiting, SPA serving
+web/                 # Web UI: React + TypeScript + Vite SPA, npm
 docs/                # requirements, architecture, ADRs, plan
 ```
 
@@ -63,6 +64,16 @@ On Windows without a C compiler, run race tests in a container instead (the sock
 
 Tools: `go install golang.org/x/tools/cmd/goimports@latest`, `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`.
 
+Web UI (Node 24, run inside `web/`):
+
+```bash
+npm ci               # install exactly what package-lock.json pins
+npm run dev          # Vite on :5173, proxies /api to the gateway on :8080 (start the stack first)
+npm run build        # type-check (tsc -b) + production build into web/dist
+npm run lint         # oxlint, warnings fail
+npm test             # Vitest + Testing Library (jsdom); npm run test:watch while developing
+```
+
 ## Run Locally
 
 ```bash
@@ -71,6 +82,8 @@ docker compose up -d --build         # gateway on http://localhost:8080
 curl localhost:8080/api/v1/health
 docker compose down                  # add -v to also drop the postgres volume
 ```
+
+The gateway image contains the built web UI and `gateway/nginx.conf`: after changing either, run `docker compose up -d --build gateway`.
 
 Only the gateway publishes a port. Postgres init scripts in `deploy/postgres/init/` run only when the volume is first created.
 
@@ -110,6 +123,7 @@ docker run --rm -v "$PWD/core/migrations:/migrations:ro" --network educator_defa
 - **Sessions** (Core, [ADR-0004](docs/adr/0004-web-frontend.md)): access token = HS256 JWT in the response body (15 min), kept in client memory. Refresh token = random opaque string in the `refresh_token` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`, 7 days), stored in Redis as `refresh:<sha256>`; consumed with `GETDEL` so it works once. Never put a refresh token in a response body or log line. Refresh consumes the old token only after the new one is saved, so a failed refresh leaves the old cookie valid; a 401 from refresh never touches the cookie (it may be a lost race). Without Redis, login still issues an access token (no cookie), refresh returns 503, and logout clears the cookie but cannot revoke the token, which stays valid until it expires. Not implemented yet: reuse detection (token families), an absolute session limit, revoke-all-sessions per user.
 - **Identity**: services trust the `X-User-ID`, `X-User-Role` and `X-Enrollment-Verified` headers set by the gateway. They do not parse JWTs, except Core's `/auth/validate`. This trust is only safe because the gateway always overwrites or clears these headers before proxying (never forwards client-supplied values), and services are reachable only through the gateway.
 - **Protected routes** (`gateway/nginx.conf`): every route not explicitly public needs a location with `auth_request /_auth/validate`, the two `auth_request_set $auth_user_*` lines and the two `error_page` lines (401 → `@unauthenticated`, 500 → `@auth_unavailable`); copy the `/api/v1/users/` block. Never add `proxy_set_header` inside a proxied route location: it silently discards the server-level headers, including the ones that clear client-supplied identity. Internal auth locations that must set headers (like `/_auth/validate`) re-clear the identity headers themselves. nginx allows one `auth_request` per location, so a route needing a second check (e.g. enrollment, task 014) needs one combined check endpoint. Validation is stateless (no DB hit): a token stays valid until expiry even if the user is deleted or demoted. Services still return 401 if `X-User-ID` is missing.
+- **Web UI** (`web/src/`): `api/` holds the fetch wrapper (`client.ts`) and one function per endpoint; pages call those, never `fetch` directly. The access token lives only in `client.ts` memory (never localStorage); requests that need it pass `auth: true`, which on 401 refreshes once (one refresh at a time across tabs) and retries. Errors are `ApiError` with the API's `code` and `fields`. No inline scripts or `style` attributes: the gateway's CSP allows only same-origin scripts and stylesheets. Tests sit next to the code (`*.test.ts(x)`) and stub `fetch` with `src/test/fetch.ts`.
 - **Kafka consumers**: idempotent (upsert by entity ID), at-least-once delivery, poison messages go to a dead-letter topic.
 
 ## Tests

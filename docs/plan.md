@@ -31,7 +31,7 @@
 | 023a | Structured logging (slog) | All / Go | 002 | todo |
 | 023b | Metrics + tracing + Grafana dashboard | All / Go | 022, 023a | todo |
 | 024 | CI/CD pipeline | Infra | 002 | todo |
-| 025 | Web UI scaffold + auth pages | Web / React | 006 | todo |
+| 025 | Web UI scaffold + auth pages | Web / React | 006 | done |
 | 026 | Web UI: catalog, enrollment, lessons | Web / React | 025, 011, 014 | todo |
 | 027 | Web UI: progress | Web / React | 026, 016 | todo |
 | 028 | Web UI: video player | Web / React | 026, 020 | todo |
@@ -356,15 +356,15 @@
 **Dependencies**: 006
 **Description**: Create the React + TypeScript + Vite app in `web/` and serve it from the gateway ([ADR-0004](adr/0004-web-frontend.md)). First browser-testable flow: register, log in, stay logged in across reloads, log out.
 **Acceptance criteria**:
-- [ ] `web/` builds with `npm ci && npm run build`; `npm run lint` and `npm test` pass
-- [ ] Gateway gets its own multi-stage Dockerfile (Node build → Nginx with the static files and `nginx.conf`)
-- [ ] Nginx serves the SPA at `/` with `index.html` fallback; `/api/v1/*` still proxied; hashed assets cached `immutable`, `index.html` `no-cache`
-- [ ] `npm run dev` proxies `/api` to `localhost:8080`
-- [ ] Register and login pages with validation and API error messages (409, 401, 429)
-- [ ] Access token kept in memory only; on page load and on 401 the app calls `POST /auth/refresh` once, then retries or sends the user to login
-- [ ] Logout calls `POST /auth/logout`
-- [ ] Protected placeholder page shows the current user from `GET /users/me`
-- [ ] AGENTS.md documents web build/test/lint commands and conventions
+- [x] `web/` builds with `npm ci && npm run build`; `npm run lint` and `npm test` pass
+- [x] Gateway gets its own multi-stage Dockerfile (Node build → Nginx with the static files and `nginx.conf`)
+- [x] Nginx serves the SPA at `/` with `index.html` fallback; `/api/v1/*` still proxied; hashed assets cached `immutable`, `index.html` `no-cache`
+- [x] `npm run dev` proxies `/api` to `localhost:8080`
+- [x] Register and login pages with validation and API error messages (409, 401, 429)
+- [x] Access token kept in memory only; on page load and on 401 the app calls `POST /auth/refresh` once, then retries or sends the user to login
+- [x] Logout calls `POST /auth/logout`
+- [x] Protected placeholder page shows the current user from `GET /users/me`
+- [x] AGENTS.md documents web build/test/lint commands and conventions
 
 ### Task 026: Web UI — catalog, enrollment, lessons
 **Service**: Web / React
