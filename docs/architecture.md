@@ -161,6 +161,8 @@ All list endpoints use cursor-based pagination: `?cursor=<opaque>&limit=<n>` (de
 | GET | /health | no | Liveness check |
 | GET | /ready | no | Readiness check (DB, Kafka connectivity) |
 
+**Lesson content** is plain text with a small Markdown-like subset, rendered by the web UI (`web/src/lessons/format.ts`). Blocks are separated by blank lines: `# Heading`, `## Subheading`, `![alt](/path)` on its own line for an image, and anything else is a paragraph. Nothing is rendered as HTML. Image sources must be same-origin paths (the gateway's CSP allows `img-src 'self'` only); other sources are shown as text.
+
 ### Media Service (`:8083`)
 
 Upload constraints: max file size 2 GB, accepted types: `video/mp4`, `image/jpeg`, `image/png`. Uploads use multipart streaming (not buffered in memory).

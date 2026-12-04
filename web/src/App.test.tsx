@@ -13,6 +13,10 @@ const LOGIN = 'POST /api/v1/auth/login'
 const REGISTER = 'POST /api/v1/auth/register'
 const LOGOUT = 'POST /api/v1/auth/logout'
 const ME = 'GET /api/v1/users/me'
+const COURSES = 'GET /api/v1/content/courses'
+// Like meFor: proves the first request after login carries the new token.
+const noCourses: Route = (init) =>
+  authHeader(init) === 'Bearer t1' ? json(200, { data: [], next_cursor: null }) : apiError(401, 'unauthenticated')
 
 const alice = { id: 'u1', email: 'alice@example.com', role: 'student', created_at: '2026-12-04T12:00:00Z' }
 const noSession: Route = () => apiError(401, 'invalid_refresh_token')
@@ -39,7 +43,7 @@ async function fillAndSubmit(email: string, password: string, button: string) {
 describe('session restore', () => {
   it('shows the profile when the refresh cookie is valid', async () => {
     mockFetch({ [REFRESH]: () => tokenResponse('t1'), [ME]: meFor('t1') })
-    renderAt('/')
+    renderAt('/profile')
     expect(await screen.findByText('alice@example.com')).toBeInTheDocument()
     expect(screen.getByText('student')).toBeInTheDocument()
   })
@@ -52,7 +56,7 @@ describe('session restore', () => {
 
   it('treats a deleted user as logged out', async () => {
     mockFetch({ [REFRESH]: () => tokenResponse('t1'), [ME]: () => apiError(404, 'user_not_found') })
-    renderAt('/')
+    renderAt('/profile')
     expect(await screen.findByRole('heading', { name: 'Log in' })).toBeInTheDocument()
   })
 })
@@ -60,7 +64,7 @@ describe('session restore', () => {
 describe('login', () => {
   it('logs in and shows the profile', async () => {
     const f = mockFetch({ [REFRESH]: noSession, [LOGIN]: () => tokenResponse('t1'), [ME]: meFor('t1') })
-    renderAt('/')
+    renderAt('/profile')
     await screen.findByRole('heading', { name: 'Log in' })
 
     await fillAndSubmit('alice@example.com', 'correct horse', 'Log in')
@@ -94,17 +98,17 @@ describe('login', () => {
 })
 
 describe('register', () => {
-  it('creates the account, logs in and shows the profile', async () => {
+  it('creates the account, logs in and shows the course catalog', async () => {
     const f = mockFetch({
       [REFRESH]: noSession,
       [REGISTER]: () => json(201, alice),
       [LOGIN]: () => tokenResponse('t1'),
-      [ME]: meFor('t1'),
+      [COURSES]: noCourses,
     })
     renderAt('/register')
     await fillAndSubmit('alice@example.com', 'correct horse', 'Register')
 
-    expect(await screen.findByText('alice@example.com')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Courses' })).toBeInTheDocument()
     expect(f.calls(REGISTER)).toHaveLength(1)
   })
 
@@ -154,7 +158,7 @@ describe('logout', () => {
       [ME]: meFor('t1'),
       [LOGOUT]: () => new Response(null, { status: 204 }),
     })
-    renderAt('/')
+    renderAt('/profile')
     await screen.findByText('alice@example.com')
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Log out' }))
@@ -174,15 +178,15 @@ describe('session races', () => {
         return apiError(503, 'unavailable')
       },
       [LOGIN]: () => tokenResponse('t1'),
-      [ME]: meFor('t1'),
+      [COURSES]: noCourses,
     })
     renderAt('/login')
     await fillAndSubmit('alice@example.com', 'correct horse', 'Log in')
-    expect(await screen.findByText('alice@example.com')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Courses' })).toBeInTheDocument()
 
     releaseRefresh()
     await new Promise((resolve) => setTimeout(resolve, 20))
-    expect(screen.getByText('alice@example.com')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Courses' })).toBeInTheDocument()
   })
 
   it('stays logged in and says so when the logout fails', async () => {
@@ -191,7 +195,7 @@ describe('session races', () => {
       [ME]: meFor('t1'),
       [LOGOUT]: () => new Response('<html>429</html>', { status: 429 }),
     })
-    renderAt('/')
+    renderAt('/profile')
     await screen.findByText('alice@example.com')
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Log out' }))

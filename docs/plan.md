@@ -32,7 +32,7 @@
 | 023b | Metrics + tracing + Grafana dashboard | All / Go | 022, 023a | todo |
 | 024 | CI/CD pipeline | Infra | 002 | todo |
 | 025 | Web UI scaffold + auth pages | Web / React | 006 | done |
-| 026 | Web UI: catalog, enrollment, lessons | Web / React | 025, 011, 014 | todo |
+| 026 | Web UI: catalog, enrollment, lessons | Web / React | 025, 011, 014 | done |
 | 027 | Web UI: progress | Web / React | 026, 016 | todo |
 | 028 | Web UI: video player | Web / React | 026, 020 | todo |
 
@@ -371,11 +371,11 @@
 **Dependencies**: 025, 011, 014
 **Description**: The student flow without video: browse courses, open a course preview, enroll, read lesson content.
 **Acceptance criteria**:
-- [ ] Course list with cursor pagination ("load more")
-- [ ] Course preview page (title, description, lesson titles); Enroll button, or "Enrolled" state
-- [ ] Lesson page for enrolled users renders text and images from `GET /courses/:id/content`
-- [ ] Unenrolled access to content shows a clear message (gateway 403)
-- [ ] Loading and error states on every page
+- [x] Course list with cursor pagination ("load more")
+- [x] Course preview page (title, description, lesson titles); Enroll button, or "Enrolled" state
+- [x] Lesson page for enrolled users renders text and images from `GET /courses/:id/content`
+- [x] Unenrolled access to content shows a clear message (gateway 403)
+- [x] Loading and error states on every page
 
 ### Task 027: Web UI — progress
 **Service**: Web / React
