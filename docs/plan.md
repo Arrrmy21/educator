@@ -6,7 +6,7 @@
 |----|-------|-----------------|--------------|--------|
 | 001 | Repo setup: AGENTS.md and CLAUDE.md | — | — | done |
 | 002 | Walking skeleton | Core / Go | 001 | done |
-| 003 | Database migrations setup | Core / Go | 002 | todo |
+| 003 | Database migrations setup | Core / Go | 002 | done |
 | 004 | User registration + login + JWT | Core / Go | 003 | todo |
 | 005 | Refresh tokens + token lifecycle | Core / Go | 004 | todo |
 | 006 | JWT validation + claims injection | Gateway / Nginx | 005 | todo |
@@ -66,10 +66,10 @@
 **Dependencies**: 002
 **Description**: Set up golang-migrate for Core Service. Create initial migration with `users` table.
 **Acceptance criteria**:
-- [ ] golang-migrate integrated, migrations in `core/migrations/`
-- [ ] Migrations run on service startup
-- [ ] Initial migration creates `users` table (id, email, password_hash, role, created_at)
-- [ ] Rollback works (`migrate down`)
+- [x] golang-migrate integrated, migrations in `core/migrations/`
+- [x] Migrations run on service startup
+- [x] Initial migration creates `users` table (id, email, password_hash, role, created_at)
+- [x] Rollback works (`migrate down`)
 
 ### Task 004: User registration + login + JWT
 **Service**: Core / Go

@@ -17,6 +17,8 @@ import (
 
 	"educator/core/internal/config"
 	"educator/core/internal/health"
+	"educator/core/internal/migrate"
+	"educator/core/migrations"
 )
 
 const (
@@ -65,6 +67,11 @@ func run(log *slog.Logger) error {
 	if err := pingAll(ctx, optional); err != nil {
 		log.Warn("starting without optional dependency", "error", err)
 	}
+
+	if err := migrate.Up(ctx, cfg.DatabaseURL, migrations.FS); err != nil {
+		return fmt.Errorf("run migrations: %w", err)
+	}
+	log.Info("database migrations applied")
 
 	mux := http.NewServeMux()
 	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)

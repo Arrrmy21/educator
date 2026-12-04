@@ -41,8 +41,12 @@ go build ./core/... ./content/... ./media/...
 # Vet
 go vet ./core/... ./content/... ./media/...
 
-# Test (per module, always with -race; -race needs cgo, so a C compiler must be on PATH)
+# Test (per module, always with -race; -race needs cgo, so a C compiler must be on PATH).
+# Integration tests start containers via testcontainers-go, so Docker must be running.
 for m in core content media; do (cd $m && go test -race -count=1 ./...); done
+
+# Unit tests only (skips integration tests that need Docker)
+for m in core content media; do (cd $m && go test -race -short -count=1 ./...); done
 
 # Lint (golangci-lint v2, per module)
 for m in core content media; do (cd $m && golangci-lint run ./...); done
@@ -54,8 +58,8 @@ goimports -w core content media
 (cd <service> && go mod tidy)
 ```
 
-On Windows without a C compiler, run race tests in a container instead:
-`docker run --rm -v "$PWD/<service>:/src" -v educator-gomod:/go/pkg/mod -w /src golang:1.27.4 go test -race -count=1 ./...`
+On Windows without a C compiler, run race tests in a container instead (the socket mount lets testcontainers start sibling containers):
+`docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/<service>:/src" -v educator-gomod:/go/pkg/mod -w /src golang:1.27.4 go test -race -count=1 ./...`
 
 Tools: `go install golang.org/x/tools/cmd/goimports@latest`, `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`.
 
@@ -69,6 +73,21 @@ docker compose down                  # add -v to also drop the postgres volume
 ```
 
 Only the gateway publishes a port. Postgres init scripts in `deploy/postgres/init/` run only when the volume is first created.
+
+## Database Migrations
+
+- Files: `<service>/migrations/NNNNNN_<name>.up.sql` and `.down.sql`, next number after the highest existing one. They are embedded into the binary (`migrations/embed.go`) and applied on service startup; a failed migration stops the service.
+- Roll back or repair with the golang-migrate CLI image (local use only: the password ends up in the container's args; example for core, credentials from your `.env`):
+
+```bash
+docker run --rm -v "$PWD/core/migrations:/migrations:ro" --network educator_default \
+  migrate/migrate:v4.20.1 -path=/migrations \
+  -database "postgres://$POSTGRES_USER:$POSTGRES_PASSWORD@postgres:5432/core_db?sslmode=disable" down 1
+```
+
+- A failed migration N leaves the database marked dirty at version N. Each file runs as one implicit transaction, so N is normally rolled back completely: run the same command with `force <N-1>`, fix the file, restart. Repair the schema by hand first only if N used non-transactional statements (e.g. `CREATE INDEX CONCURRENTLY`).
+- Never edit a migration that has been committed; add a new one.
+- Restarting the service re-applies anything that was rolled back.
 
 ## Conventions
 
