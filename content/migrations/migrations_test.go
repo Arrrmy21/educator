@@ -13,7 +13,10 @@ import (
 	"educator/pkg/testdb"
 )
 
-const pgCheckViolation = "23514"
+const (
+	pgCheckViolation      = "23514"
+	pgForeignKeyViolation = "23503"
+)
 
 func TestCoursesMigration(t *testing.T) {
 	ctx := context.Background()
@@ -61,7 +64,40 @@ func TestCoursesMigration(t *testing.T) {
 		}
 	})
 
-	if err := migrate.Down(ctx, dsn, migrations.FS); err != nil { // reverts 000002, then 000001
+	t.Run("lessons", func(t *testing.T) {
+		var courseID string
+		if err := pool.QueryRow(ctx, `INSERT INTO courses (title) VALUES ('Go') RETURNING id`).Scan(&courseID); err != nil {
+			t.Fatal(err)
+		}
+		var status string
+		var deletedAt *string
+		err := pool.QueryRow(ctx,
+			`INSERT INTO lessons (course_id, title, sort_order) VALUES ($1, 'Intro', 0) RETURNING status, deleted_at::text`,
+			courseID).Scan(&status, &deletedAt)
+		if err != nil {
+			t.Fatalf("insert lesson: %v", err)
+		}
+		if status != "draft" || deletedAt != nil {
+			t.Errorf("defaults: status=%q deleted_at=%v, want draft and NULL", status, deletedAt)
+		}
+
+		rejected := []struct{ name, sql, code string }{
+			{"unknown course", `INSERT INTO lessons (course_id, title, sort_order) VALUES ('00000000-0000-0000-0000-000000000000', 'x', 0)`, pgForeignKeyViolation},
+			{"blank title", `INSERT INTO lessons (course_id, title, sort_order) VALUES ('` + courseID + `', '  ', 0)`, pgCheckViolation},
+			{"negative position", `INSERT INTO lessons (course_id, title, sort_order) VALUES ('` + courseID + `', 'x', -1)`, pgCheckViolation},
+			{"unknown status", `INSERT INTO lessons (course_id, title, sort_order, status) VALUES ('` + courseID + `', 'x', 0, 'archived')`, pgCheckViolation},
+			{"hard-deleting a course with lessons", `DELETE FROM courses WHERE id = '` + courseID + `'`, pgForeignKeyViolation},
+		}
+		for _, r := range rejected {
+			_, err := pool.Exec(ctx, r.sql)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != r.code {
+				t.Errorf("%s: err = %v, want SQLSTATE %s", r.name, err, r.code)
+			}
+		}
+	})
+
+	if err := migrate.Down(ctx, dsn, migrations.FS); err != nil { // reverts every migration, newest first
 		t.Fatalf("Down: %v", err)
 	}
 	if coursesTableExists(t, pool) {

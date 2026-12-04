@@ -12,7 +12,7 @@
 | 006 | JWT validation + claims injection | Gateway / Nginx | 005 | done |
 | 007 | Content Service scaffolding | Content / Go | 002 | done |
 | 008 | Course CRUD (admin) | Content / Go | 006, 007 | done |
-| 009 | Lesson CRUD (admin) | Content / Go | 008 | todo |
+| 009 | Lesson CRUD (admin) | Content / Go | 008 | done |
 | 010 | Course listing + detail (student) | Content / Go | 009 | todo |
 | 011 | Enrollment | Content / Go | 010 | todo |
 | 012 | Kafka infrastructure | Infra | 002 | todo |
@@ -143,11 +143,11 @@
 **Dependencies**: 008
 **Description**: Admin endpoints to add, update, and delete lessons within a course.
 **Acceptance criteria**:
-- [ ] `POST /courses/:id/lessons` adds a lesson (title, content, sort_order) — admin only
-- [ ] `PUT /lessons/:id` updates a lesson — admin only
-- [ ] `DELETE /lessons/:id` soft-deletes a lesson — admin only
-- [ ] Migration creates `lessons` table (id, course_id, title, content, sort_order, status)
-- [ ] Lessons belong to a course (FK)
+- [x] `POST /courses/:id/lessons` adds a lesson (title, content, sort_order) — admin only
+- [x] `PUT /lessons/:id` updates a lesson — admin only
+- [x] `DELETE /lessons/:id` soft-deletes a lesson — admin only
+- [x] Migration creates `lessons` table (id, course_id, title, content, sort_order, status)
+- [x] Lessons belong to a course (FK)
 
 ### Task 010: Course listing + detail (student)
 **Service**: Content / Go

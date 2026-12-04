@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"educator/content/internal/course"
+	"educator/content/internal/lesson"
 	"educator/pkg/httpx"
 	"educator/pkg/validation"
 )
@@ -17,8 +18,10 @@ func Map(err error) (*httpx.Problem, bool) {
 	switch {
 	case errors.As(err, &ve):
 		return &httpx.Problem{Status: http.StatusBadRequest, Code: "validation_failed", Message: "request validation failed", Fields: ve.Fields}, true
-	case errors.Is(err, course.ErrNotFound):
+	case errors.Is(err, course.ErrNotFound), errors.Is(err, lesson.ErrCourseNotFound):
 		return &httpx.Problem{Status: http.StatusNotFound, Code: "course_not_found", Message: "course not found"}, true
+	case errors.Is(err, lesson.ErrNotFound):
+		return &httpx.Problem{Status: http.StatusNotFound, Code: "lesson_not_found", Message: "lesson not found"}, true
 	}
 	return nil, false
 }

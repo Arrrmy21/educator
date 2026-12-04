@@ -109,7 +109,47 @@ Content-Type: application/json
 
 {"title": "Go basics", "description": "Types, functions and packages", "status": "published"}
 
-### Delete course (soft delete) — 204
+### ---- Lessons (admin only; uses the course saved by Create course) ----
+
+### Add lesson without sort_order — 201, appended after the last lesson, draft; saves its id
+POST {{host}}/content/courses/{{course_id}}/lessons
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"title": "Installing Go", "content": "Download the installer from go.dev"}
+
+> {% client.global.set("lesson_id", response.body.id); %}
+
+### Add lesson at an explicit position — 201
+POST {{host}}/content/courses/{{course_id}}/lessons
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"title": "Welcome", "sort_order": 0}
+
+### Add lesson with invalid input — 400 validation_failed
+POST {{host}}/content/courses/{{course_id}}/lessons
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"title": " ", "sort_order": -1}
+
+### Publish lesson (PUT replaces title, content, sort_order and status) — 200
+PUT {{host}}/content/lessons/{{lesson_id}}
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"title": "Installing Go", "content": "Download the installer from go.dev", "sort_order": 1, "status": "published"}
+
+### Delete lesson (soft delete) — 204
+DELETE {{host}}/content/lessons/{{lesson_id}}
+Authorization: Bearer {{access_token}}
+
+### Delete it again — 404 lesson_not_found
+DELETE {{host}}/content/lessons/{{lesson_id}}
+Authorization: Bearer {{access_token}}
+
+### Delete course (soft delete) — 204; its lessons then return 404 too
 DELETE {{host}}/content/courses/{{course_id}}
 Authorization: Bearer {{access_token}}
 

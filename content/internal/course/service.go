@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"educator/pkg/validation"
 )
@@ -12,8 +11,6 @@ import (
 const (
 	maxTitleChars       = 200
 	maxDescriptionChars = 5000
-	// PostgreSQL text cannot store NUL; without this check such input fails as a 500.
-	errNUL = "must not contain NUL characters"
 )
 
 // Store is the course storage the service needs. Deleted courses are invisible to it:
@@ -70,20 +67,8 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 
 func validate(title, description string, status Status) error {
 	fields := map[string]string{}
-	switch {
-	case title == "":
-		fields["title"] = "is required"
-	case utf8.RuneCountInString(title) > maxTitleChars:
-		fields["title"] = fmt.Sprintf("must be at most %d characters", maxTitleChars)
-	case strings.ContainsRune(title, 0):
-		fields["title"] = errNUL
-	}
-	switch {
-	case utf8.RuneCountInString(description) > maxDescriptionChars:
-		fields["description"] = fmt.Sprintf("must be at most %d characters", maxDescriptionChars)
-	case strings.ContainsRune(description, 0):
-		fields["description"] = errNUL
-	}
+	validation.Text(fields, "title", title, true, maxTitleChars)
+	validation.Text(fields, "description", description, false, maxDescriptionChars)
 	switch status {
 	case StatusDraft, StatusPublished:
 	case "":

@@ -17,6 +17,7 @@ import (
 	"educator/content/internal/apierr"
 	"educator/content/internal/config"
 	"educator/content/internal/course"
+	"educator/content/internal/lesson"
 	"educator/content/migrations"
 	"educator/pkg/health"
 	"educator/pkg/httpx"
@@ -65,6 +66,7 @@ func run(log *slog.Logger) error {
 	health.NewHandler(required, nil, readyCheckTimeout, log).Register(mux)
 	resp := httpx.NewResponder(apierr.Map, log)
 	course.NewHandler(course.NewService(course.NewRepository(db)), resp).Register(mux)
+	lesson.NewHandler(lesson.NewService(lesson.NewRepository(db)), resp).Register(mux)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
