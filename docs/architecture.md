@@ -2,13 +2,13 @@
 
 ## Overview
 
-Domain-grouped microservices: three business services behind an API gateway, communicating synchronously via REST and asynchronously via Kafka. All services written in Go. See [ADR-0001](adr/0001-domain-grouped-microservices.md), [ADR-0002](adr/0002-go-for-all-services.md).
+Domain-grouped microservices: three business services behind an API gateway, communicating synchronously via REST and asynchronously via Kafka. All services written in Go. A React single-page app, served as static files by the gateway, is the student-facing UI. See [ADR-0001](adr/0001-domain-grouped-microservices.md), [ADR-0002](adr/0002-go-for-all-services.md), [ADR-0004](adr/0004-web-frontend.md).
 
 ## Components
 
 ```mermaid
 graph TD
-    Client[Web Browser] --> GW[API Gateway<br/>Nginx]
+    Client[Web Browser<br/>React SPA] --> GW[API Gateway<br/>Nginx · serves SPA]
     GW --> Core[Core Service<br/>auth · users · progress]
     GW --> Content[Content Service<br/>courses · lessons]
     GW --> Media[Media Service<br/>upload · streaming]
@@ -36,7 +36,8 @@ graph TD
 
 | Component | Language | Responsibility |
 |-----------|----------|---------------|
-| API Gateway | Nginx | Routing, rate limiting, JWT validation, CORS, response caching |
+| Web UI | TypeScript (React + Vite) | Student-facing SPA: catalog, lessons, progress, HLS player. Built into static files served by the gateway |
+| API Gateway | Nginx | Routing, rate limiting, JWT validation, CORS, response caching, serving the web UI |
 | Core Service | Go | User registration/login, JWT issuance, user profiles, progress tracking |
 | Content Service | Go | Course and lesson CRUD, curriculum structure, enrollment |
 | Media Service | Go | File upload to MinIO, HLS transcoding, video streaming, image serving |
@@ -132,7 +133,8 @@ All list endpoints use cursor-based pagination: `?cursor=<opaque>&limit=<n>` (de
 |--------|------|------|-------------|
 | POST | /auth/register | no | Register a new user |
 | POST | /auth/login | no | Login, receive access + refresh tokens |
-| POST | /auth/refresh | no | Exchange refresh token for new access token |
+| POST | /auth/refresh | no | Exchange the refresh-token cookie for a new access token; rotates the cookie |
+| POST | /auth/logout | no | Revoke the refresh token from the cookie and clear the cookie |
 | GET | /users/me | yes | Get current user profile |
 | GET | /users/me/progress | yes | Get progress across all courses (paginated) |
 | POST | /progress | yes | Mark a lesson as started/completed |
@@ -206,7 +208,7 @@ Consumers must be idempotent (upsert by entity ID, not blind insert). Delivery g
 ## Security
 
 - **Authentication**: JWT issued by Core Service, validated at the API Gateway
-- **Token lifecycle**: access token (15 min expiry) + refresh token (7 day expiry). Client uses `POST /auth/refresh` to get a new access token. Refresh tokens are single-use (rotated on each refresh). Token blacklist in Redis is best-effort — short access token expiry is the primary security boundary.
+- **Token lifecycle**: access token (15 min expiry) + refresh token (7 day expiry). The access token is returned in the response body and kept in browser memory only. The refresh token is set as an `HttpOnly; Secure; SameSite=Strict` cookie scoped to `/api/v1/auth`, so page scripts cannot read it ([ADR-0004](adr/0004-web-frontend.md)). Client uses `POST /auth/refresh` to get a new access token. Refresh tokens are single-use (rotated on each refresh). Token blacklist in Redis is best-effort — short access token expiry is the primary security boundary.
 - **Authorization**: role-based (student, admin) checked in each service. Enrollment-restricted endpoints rely on `X-Enrollment-Verified` header set by the gateway after checking with Content Service.
 - **Secrets management**: environment variables, not in code or config files
 - **Data encryption**: TLS between client and gateway; internal network is trusted (Docker network)
@@ -220,7 +222,7 @@ Schema migrations managed with [golang-migrate](https://github.com/golang-migrat
 ```mermaid
 graph LR
     subgraph Docker Compose
-        GW[Nginx Gateway]
+        GW[Nginx Gateway<br/>+ web UI static files]
         Core[Core Service]
         Content[Content Service]
         Media[Media Service]
@@ -246,3 +248,4 @@ One PostgreSQL instance hosts three logical databases (core_db, content_db, medi
 - [ADR-0001](adr/0001-domain-grouped-microservices.md) — Domain-grouped microservices (3 services + gateway)
 - [ADR-0002](adr/0002-go-for-all-services.md) — Go for all services
 - [ADR-0003](adr/0003-chunked-video-streaming.md) — HLS video streaming with caching
+- [ADR-0004](adr/0004-web-frontend.md) — React SPA served by the gateway; refresh token in an httpOnly cookie

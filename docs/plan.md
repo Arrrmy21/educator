@@ -31,8 +31,12 @@
 | 023a | Structured logging (slog) | All / Go | 002 | todo |
 | 023b | Metrics + tracing + Grafana dashboard | All / Go | 022, 023a | todo |
 | 024 | CI/CD pipeline | Infra | 002 | todo |
+| 025 | Web UI scaffold + auth pages | Web / React | 006 | todo |
+| 026 | Web UI: catalog, enrollment, lessons | Web / React | 025, 011, 014 | todo |
+| 027 | Web UI: progress | Web / React | 026, 016 | todo |
+| 028 | Web UI: video player | Web / React | 026, 020 | todo |
 
-**Parallelism**: Tasks 007 (Content scaffolding), 012 (Kafka), 022 (observability), 023a (logging), and 024 (CI/CD) can all start as soon as 002 is done. Auth chain (003–006) and Content chain (007–011) run in parallel, merging at 008 when admin endpoints need JWT.
+**Parallelism**: Tasks 007 (Content scaffolding), 012 (Kafka), 022 (observability), 023a (logging), and 024 (CI/CD) can all start as soon as 002 is done. Auth chain (003–006) and Content chain (007–011) run in parallel, merging at 008 when admin endpoints need JWT. Web UI tasks (025–028, [ADR-0004](adr/0004-web-frontend.md)) each follow the API they consume; 025 is the first browser-testable milestone.
 
 ---
 
@@ -86,12 +90,13 @@
 ### Task 005: Refresh tokens + token lifecycle
 **Service**: Core / Go
 **Dependencies**: 004
-**Description**: Add refresh tokens to the auth flow. Refresh tokens are stored in Redis, single-use, rotated on each refresh.
+**Description**: Add refresh tokens to the auth flow. Refresh tokens are stored in Redis, single-use, rotated on each refresh, and travel only in an httpOnly cookie ([ADR-0004](adr/0004-web-frontend.md)).
 **Acceptance criteria**:
-- [ ] `POST /auth/login` returns both access token (15 min) and refresh token (7 day)
-- [ ] `POST /auth/refresh` exchanges a valid refresh token for a new access + refresh pair
+- [ ] `POST /auth/login` returns the access token (15 min) in the body and sets the refresh token (7 day) as a cookie: `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`
+- [ ] `POST /auth/refresh` reads the refresh-token cookie, returns a new access token in the body and sets a new refresh-token cookie
 - [ ] Used refresh tokens are invalidated (single-use)
-- [ ] Expired refresh tokens return 401
+- [ ] Missing, expired or reused refresh tokens return 401
+- [ ] `POST /auth/logout` revokes the refresh token and clears the cookie
 - [ ] Refresh tokens stored in Redis
 
 ### Task 006: JWT validation + claims injection
@@ -104,7 +109,8 @@
 - [ ] Valid JWT: `X-User-ID` and `X-User-Role` headers forwarded to upstream
 - [ ] Requests without JWT to protected routes get 401
 - [ ] Requests with expired/invalid JWT get 401
-- [ ] Public routes (`/auth/register`, `/auth/login`, `/auth/refresh`, `/health`, `/ready`) bypass auth
+- [ ] Public routes (`/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/health`, `/ready`) bypass auth
+- [ ] Core exposes `GET /users/me` (protected): returns the current user from `X-User-ID`; 404 if the user no longer exists
 - [ ] Rate limiting on `/auth/*` endpoints
 
 ### Task 007: Content Service scaffolding
@@ -341,5 +347,52 @@
 - [ ] Builds Docker images for all services
 - [ ] Runs `go test -race ./...` for each service
 - [ ] Runs `golangci-lint` for each service
+- [ ] Builds, lints and tests `web/` once it exists (`npm ci`, `npm run lint`, `npm test`, `npm run build`)
 - [ ] Pushes images to GitHub Container Registry
 - [ ] Deploy step is a placeholder, ready to wire to a server
+
+### Task 025: Web UI scaffold + auth pages
+**Service**: Web / React
+**Dependencies**: 006
+**Description**: Create the React + TypeScript + Vite app in `web/` and serve it from the gateway ([ADR-0004](adr/0004-web-frontend.md)). First browser-testable flow: register, log in, stay logged in across reloads, log out.
+**Acceptance criteria**:
+- [ ] `web/` builds with `npm ci && npm run build`; `npm run lint` and `npm test` pass
+- [ ] Gateway gets its own multi-stage Dockerfile (Node build → Nginx with the static files and `nginx.conf`)
+- [ ] Nginx serves the SPA at `/` with `index.html` fallback; `/api/v1/*` still proxied; hashed assets cached `immutable`, `index.html` `no-cache`
+- [ ] `npm run dev` proxies `/api` to `localhost:8080`
+- [ ] Register and login pages with validation and API error messages (409, 401, 429)
+- [ ] Access token kept in memory only; on page load and on 401 the app calls `POST /auth/refresh` once, then retries or sends the user to login
+- [ ] Logout calls `POST /auth/logout`
+- [ ] Protected placeholder page shows the current user from `GET /users/me`
+- [ ] AGENTS.md documents web build/test/lint commands and conventions
+
+### Task 026: Web UI — catalog, enrollment, lessons
+**Service**: Web / React
+**Dependencies**: 025, 011, 014
+**Description**: The student flow without video: browse courses, open a course preview, enroll, read lesson content.
+**Acceptance criteria**:
+- [ ] Course list with cursor pagination ("load more")
+- [ ] Course preview page (title, description, lesson titles); Enroll button, or "Enrolled" state
+- [ ] Lesson page for enrolled users renders text and images from `GET /courses/:id/content`
+- [ ] Unenrolled access to content shows a clear message (gateway 403)
+- [ ] Loading and error states on every page
+
+### Task 027: Web UI — progress
+**Service**: Web / React
+**Dependencies**: 026, 016
+**Description**: Show and update learning progress.
+**Acceptance criteria**:
+- [ ] "Mark as completed" on a lesson calls `POST /progress`
+- [ ] Progress bar per course from `GET /users/me/progress` completion percentage
+- [ ] "My courses" page lists enrolled courses with progress
+- [ ] Completed course is visibly marked
+
+### Task 028: Web UI — video player
+**Service**: Web / React
+**Dependencies**: 026, 020
+**Description**: Play lesson videos via HLS.
+**Acceptance criteria**:
+- [ ] hls.js player for lesson media; native HLS fallback where supported
+- [ ] Access token added to playlist and segment requests (`xhrSetup`); refresh on 401
+- [ ] Media with status `processing` shows a placeholder instead of the player
+- [ ] Thumbnails shown in lesson lists
