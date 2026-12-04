@@ -11,17 +11,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
 
 	"educator/core/internal/apierr"
 	"educator/core/internal/auth"
 	"educator/core/internal/httpx"
+	"educator/core/internal/user"
 )
 
 var secret = []byte("test-secret-that-is-at-least-32-bytes-long")
 
 type server struct {
 	*httptest.Server
+	mux     *http.ServeMux
 	store   *auth.MemStore
 	refresh *auth.MemRefreshStore
 	tokens  *auth.TokenIssuer
@@ -45,7 +48,7 @@ func newServerWith(t *testing.T, secureCookie bool) server {
 	auth.NewHandler(svc, httpx.NewResponder(apierr.Map, log), secureCookie).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return server{Server: srv, store: store, refresh: refresh, tokens: tokens}
+	return server{Server: srv, mux: mux, store: store, refresh: refresh, tokens: tokens}
 }
 
 // send posts to path with an optional refresh cookie and returns the raw response.
@@ -327,6 +330,93 @@ func TestInsecureCookieOption(t *testing.T) {
 	c := refreshCookieOf(t, s.send(t, "/auth/login", `{"email":"alice@example.com","password":"correct horse"}`, ""))
 	if c == nil || c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
 		t.Errorf("cookie = %+v, want HttpOnly, SameSite=Strict, without Secure", c)
+	}
+}
+
+func TestValidateEndpoint(t *testing.T) {
+	s := newServer(t)
+	valid, err := s.tokens.Issue("11111111-1111-1111-1111-111111111111", user.RoleAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expired, err := auth.NewTokenIssuer(secret, -time.Minute).Issue("u", user.RoleStudent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged, err := auth.NewTokenIssuer([]byte("another-secret-another-secret-123"), time.Minute).Issue("u", user.RoleAdmin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	none, err := jwt.NewWithClaims(jwt.SigningMethodNone, jwt.MapClaims{
+		"sub": "u", "role": "admin", "iss": "educator-core", "exp": time.Now().Add(time.Hour).Unix(),
+	}).SignedString(jwt.UnsafeAllowNoneSignatureType)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name       string
+		authHeader string
+		wantStatus int
+	}{
+		{name: "valid", authHeader: "Bearer " + valid.Token, wantStatus: http.StatusOK},
+		{name: "scheme is case-insensitive", authHeader: "bearer " + valid.Token, wantStatus: http.StatusOK},
+		{name: "missing header", wantStatus: http.StatusUnauthorized},
+		{name: "not bearer", authHeader: "Basic dXNlcjpwYXNz", wantStatus: http.StatusUnauthorized},
+		{name: "expired", authHeader: "Bearer " + expired.Token, wantStatus: http.StatusUnauthorized},
+		{name: "wrong signature", authHeader: "Bearer " + forged.Token, wantStatus: http.StatusUnauthorized},
+		{name: "alg none", authHeader: "Bearer " + none, wantStatus: http.StatusUnauthorized},
+		{name: "garbage", authHeader: "Bearer not-a-jwt", wantStatus: http.StatusUnauthorized},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, err := http.NewRequest(http.MethodGet, s.URL+"/auth/validate", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tt.authHeader != "" {
+				req.Header.Set("Authorization", tt.authHeader)
+			}
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+
+			if resp.StatusCode != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tt.wantStatus)
+			}
+			gotID, gotRole := resp.Header.Get("X-User-ID"), resp.Header.Get("X-User-Role")
+			if tt.wantStatus == http.StatusOK {
+				if gotID != "11111111-1111-1111-1111-111111111111" || gotRole != "admin" {
+					t.Errorf("identity headers = %q, %q", gotID, gotRole)
+				}
+				return
+			}
+			if gotID != "" || gotRole != "" {
+				t.Errorf("401 must not carry identity headers, got %q, %q", gotID, gotRole)
+			}
+			var body map[string]any
+			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if errorCode(body) != "invalid_token" {
+				t.Errorf("body = %v, want invalid_token", body)
+			}
+		})
+	}
+}
+
+// The HTTP client and server trim trailing spaces from header values, so "Bearer "
+// is sent through the mux directly to reach the empty-token check.
+func TestValidateEmptyBearerToken(t *testing.T) {
+	s := newServer(t)
+	req := httptest.NewRequest(http.MethodGet, "/auth/validate", nil)
+	req.Header["Authorization"] = []string{"Bearer "}
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized || rec.Header().Get("X-User-ID") != "" {
+		t.Errorf("status = %d, X-User-ID = %q; want 401 without identity", rec.Code, rec.Header().Get("X-User-ID"))
 	}
 }
 

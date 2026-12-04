@@ -9,7 +9,7 @@
 | 003 | Database migrations setup | Core / Go | 002 | done |
 | 004 | User registration + login + JWT | Core / Go | 003 | done |
 | 005 | Refresh tokens + token lifecycle | Core / Go | 004 | done |
-| 006 | JWT validation + claims injection | Gateway / Nginx | 005 | todo |
+| 006 | JWT validation + claims injection | Gateway / Nginx | 005 | done |
 | 007 | Content Service scaffolding | Content / Go | 002 | todo |
 | 008 | Course CRUD (admin) | Content / Go | 006, 007 | todo |
 | 009 | Lesson CRUD (admin) | Content / Go | 008 | todo |
@@ -104,14 +104,14 @@
 **Dependencies**: 005
 **Description**: Configure Nginx to validate JWT on protected routes and inject user claims into upstream request headers. Use `auth_request` module with a subrequest to Core Service's `/auth/validate` endpoint (Core decodes the JWT and returns claims). This avoids adding Lua dependencies to Nginx.
 **Acceptance criteria**:
-- [ ] Core Service exposes `GET /auth/validate` (decodes JWT, returns user ID and role in response headers)
-- [ ] Nginx `auth_request` subrequests to `/auth/validate` on protected routes
-- [ ] Valid JWT: `X-User-ID` and `X-User-Role` headers forwarded to upstream
-- [ ] Requests without JWT to protected routes get 401
-- [ ] Requests with expired/invalid JWT get 401
-- [ ] Public routes (`/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/health`, `/ready`) bypass auth
-- [ ] Core exposes `GET /users/me` (protected): returns the current user from `X-User-ID`; 404 if the user no longer exists
-- [ ] Rate limiting on `/auth/*` endpoints
+- [x] Core Service exposes `GET /auth/validate` (decodes JWT, returns user ID and role in response headers)
+- [x] Nginx `auth_request` subrequests to `/auth/validate` on protected routes
+- [x] Valid JWT: `X-User-ID` and `X-User-Role` headers forwarded to upstream
+- [x] Requests without JWT to protected routes get 401
+- [x] Requests with expired/invalid JWT get 401
+- [x] Public routes (`/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/health`, `/ready`) bypass auth
+- [x] Core exposes `GET /users/me` (protected): returns the current user from `X-User-ID`; 404 if the user no longer exists
+- [x] Rate limiting on `/auth/*` endpoints
 
 ### Task 007: Content Service scaffolding
 **Service**: Content / Go

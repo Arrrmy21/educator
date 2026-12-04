@@ -62,3 +62,16 @@ POST {{host}}/auth/logout
 
 ### Refresh after logout — 401 invalid_refresh_token
 POST {{host}}/auth/refresh
+
+### Current user — 200 (uses the token saved by Login or Refresh)
+GET {{host}}/users/me
+Authorization: Bearer {{access_token}}
+
+### Current user without a token — 401 unauthenticated (answered by the gateway)
+GET {{host}}/users/me
+
+### Spoofed identity header is ignored — still returns the token's user
+GET {{host}}/users/me
+Authorization: Bearer {{access_token}}
+X-User-ID: 00000000-0000-0000-0000-000000000000
+X-User-Role: admin

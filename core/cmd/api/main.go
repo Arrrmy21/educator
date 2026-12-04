@@ -88,8 +88,9 @@ func run(log *slog.Logger) error {
 	}
 	log.Info("database migrations applied")
 
+	users := user.NewRepository(db)
 	authSvc, err := auth.NewService(
-		user.NewRepository(db),
+		users,
 		auth.NewTokenIssuer([]byte(cfg.JWTSecret), cfg.AccessTokenTTL),
 		auth.NewRedisRefreshStore(rdb),
 		auth.Options{RefreshTTL: cfg.RefreshTokenTTL, BcryptCost: bcrypt.DefaultCost},
@@ -103,6 +104,7 @@ func run(log *slog.Logger) error {
 	mux := http.NewServeMux()
 	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)
 	auth.NewHandler(authSvc, resp, cfg.RefreshCookieSecure).Register(mux)
+	user.NewHandler(user.NewService(users), resp).Register(mux)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

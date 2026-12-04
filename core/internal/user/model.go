@@ -23,6 +23,19 @@ type User struct {
 	CreatedAt    time.Time
 }
 
+// View is the public JSON form of a user; it never includes the password hash.
+type View struct {
+	ID        string    `json:"id"`
+	Email     string    `json:"email"`
+	Role      Role      `json:"role"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// NewView returns the public form of u.
+func NewView(u User) View {
+	return View{ID: u.ID, Email: u.Email, Role: u.Role, CreatedAt: u.CreatedAt}
+}
+
 var (
 	// ErrEmailTaken means another user already has this email (case-insensitive).
 	ErrEmailTaken = errors.New("email already registered")

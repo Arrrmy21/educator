@@ -2,9 +2,10 @@ package auth
 
 import (
 	"net/http"
-	"time"
+	"strings"
 
 	"educator/core/internal/httpx"
+	"educator/core/internal/user"
 )
 
 const (
@@ -14,7 +15,7 @@ const (
 	refreshCookiePath = "/api/v1/auth"
 )
 
-// Handler serves the public auth endpoints.
+// Handler serves the auth endpoints: the public ones and the gateway-internal /auth/validate.
 type Handler struct {
 	svc          *Service
 	resp         httpx.Responder
@@ -33,18 +34,12 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /auth/login", h.login)
 	mux.HandleFunc("POST /auth/refresh", h.refresh)
 	mux.HandleFunc("POST /auth/logout", h.logout)
+	mux.HandleFunc("GET /auth/validate", h.validate)
 }
 
 type credentialsRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
-}
-
-type userResponse struct {
-	ID        string    `json:"id"`
-	Email     string    `json:"email"`
-	Role      string    `json:"role"`
-	CreatedAt time.Time `json:"created_at"`
 }
 
 type tokenResponse struct {
@@ -64,7 +59,34 @@ func (h *Handler) register(w http.ResponseWriter, r *http.Request) {
 		h.resp.Error(w, r, err)
 		return
 	}
-	h.resp.JSON(w, http.StatusCreated, userResponse{ID: u.ID, Email: u.Email, Role: string(u.Role), CreatedAt: u.CreatedAt})
+	h.resp.JSON(w, http.StatusCreated, user.NewView(u))
+}
+
+// validate answers the gateway's auth_request subrequest: 200 with the identity in
+// X-User-ID / X-User-Role for a valid Bearer token, 401 otherwise. The gateway copies
+// those headers onto the request it forwards to the protected route.
+func (h *Handler) validate(w http.ResponseWriter, r *http.Request) {
+	raw, ok := bearerToken(r)
+	if !ok {
+		h.resp.Error(w, r, ErrInvalidToken)
+		return
+	}
+	claims, err := h.svc.ValidateAccessToken(raw)
+	if err != nil {
+		h.resp.Error(w, r, err)
+		return
+	}
+	w.Header().Set("X-User-ID", claims.Subject)
+	w.Header().Set("X-User-Role", string(claims.Role))
+	w.WriteHeader(http.StatusOK)
+}
+
+func bearerToken(r *http.Request) (string, bool) {
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") || token == "" {
+		return "", false
+	}
+	return token, true
 }
 
 func (h *Handler) login(w http.ResponseWriter, r *http.Request) {

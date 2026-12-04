@@ -17,6 +17,10 @@ func Map(err error) (*httpx.Problem, bool) {
 	switch {
 	case errors.As(err, &ve):
 		return &httpx.Problem{Status: http.StatusBadRequest, Code: "validation_failed", Message: "request validation failed", Fields: ve.Fields}, true
+	case errors.Is(err, user.ErrNotFound):
+		return &httpx.Problem{Status: http.StatusNotFound, Code: "user_not_found", Message: "user not found"}, true
+	case errors.Is(err, auth.ErrInvalidToken):
+		return &httpx.Problem{Status: http.StatusUnauthorized, Code: "invalid_token", Message: "missing or invalid access token"}, true
 	case errors.Is(err, user.ErrEmailTaken):
 		return &httpx.Problem{Status: http.StatusConflict, Code: "email_taken", Message: "email is already registered"}, true
 	case errors.Is(err, auth.ErrInvalidCredentials):

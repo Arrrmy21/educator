@@ -193,6 +193,13 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (Session, er
 	return Session{Access: access, RefreshToken: token, RefreshTTL: s.opts.RefreshTTL}, nil
 }
 
+// ValidateAccessToken verifies an access token and returns its claims. It does not
+// hit the database: a token stays valid until it expires (at most the access TTL),
+// even if the user is deleted or their role changes meanwhile.
+func (s *Service) ValidateAccessToken(raw string) (*Claims, error) {
+	return s.tokens.Parse(raw)
+}
+
 // Logout revokes the refresh token. It succeeds without a token and, when the store
 // is down, logs and succeeds anyway: the client still drops its cookie.
 func (s *Service) Logout(ctx context.Context, refreshToken string) error {
