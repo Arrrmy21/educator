@@ -7,10 +7,13 @@ import (
 	"time"
 )
 
+const secret32 = "0123456789abcdef0123456789abcdef"
+
 func TestLoad(t *testing.T) {
 	required := map[string]string{
 		"DATABASE_URL": "postgres://u:p@db:5432/core_db",
 		"REDIS_ADDR":   "redis:6379",
+		"JWT_SECRET":   secret32,
 	}
 
 	tests := []struct {
@@ -27,6 +30,8 @@ func TestLoad(t *testing.T) {
 				DatabaseURL:     "postgres://u:p@db:5432/core_db",
 				RedisAddr:       "redis:6379",
 				ShutdownTimeout: 10 * time.Second,
+				JWTSecret:       secret32,
+				AccessTokenTTL:  15 * time.Minute,
 			},
 		},
 		{
@@ -34,23 +39,36 @@ func TestLoad(t *testing.T) {
 			env: merge(required, map[string]string{
 				"HTTP_ADDR":        ":9000",
 				"SHUTDOWN_TIMEOUT": "3s",
+				"ACCESS_TOKEN_TTL": "5m",
 			}),
 			want: Config{
 				HTTPAddr:        ":9000",
 				DatabaseURL:     "postgres://u:p@db:5432/core_db",
 				RedisAddr:       "redis:6379",
 				ShutdownTimeout: 3 * time.Second,
+				JWTSecret:       secret32,
+				AccessTokenTTL:  5 * time.Minute,
 			},
 		},
 		{
 			name:    "all required missing",
 			env:     map[string]string{},
-			wantErr: "DATABASE_URL, REDIS_ADDR",
+			wantErr: "DATABASE_URL, REDIS_ADDR, JWT_SECRET",
 		},
 		{
 			name:    "one required missing",
-			env:     map[string]string{"DATABASE_URL": "postgres://x"},
+			env:     map[string]string{"DATABASE_URL": "postgres://x", "JWT_SECRET": secret32},
 			wantErr: "missing required environment variables: REDIS_ADDR",
+		},
+		{
+			name:    "short JWT secret",
+			env:     merge(required, map[string]string{"JWT_SECRET": secret32[:31]}),
+			wantErr: "JWT_SECRET must be at least 32 bytes",
+		},
+		{
+			name:    "invalid access token TTL",
+			env:     merge(required, map[string]string{"ACCESS_TOKEN_TTL": "-1m"}),
+			wantErr: "ACCESS_TOKEN_TTL must be positive",
 		},
 		{
 			name:    "invalid shutdown timeout",

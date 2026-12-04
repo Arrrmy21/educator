@@ -17,6 +17,7 @@ services:
       HTTP_ADDR: ":8081"
       DATABASE_URL: postgres://${POSTGRES_USER:?set in .env}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/core_db?sslmode=disable
       REDIS_ADDR: redis:6379
+      JWT_SECRET: ${JWT_SECRET:?set in .env}
     depends_on:
       postgres:
         condition: service_healthy

@@ -7,7 +7,7 @@
 | 001 | Repo setup: AGENTS.md and CLAUDE.md | — | — | done |
 | 002 | Walking skeleton | Core / Go | 001 | done |
 | 003 | Database migrations setup | Core / Go | 002 | done |
-| 004 | User registration + login + JWT | Core / Go | 003 | todo |
+| 004 | User registration + login + JWT | Core / Go | 003 | done |
 | 005 | Refresh tokens + token lifecycle | Core / Go | 004 | todo |
 | 006 | JWT validation + claims injection | Gateway / Nginx | 005 | todo |
 | 007 | Content Service scaffolding | Content / Go | 002 | todo |
@@ -80,12 +80,12 @@
 **Dependencies**: 003
 **Description**: Auth endpoints: register a user (email + password), login and receive a JWT access token.
 **Acceptance criteria**:
-- [ ] `POST /auth/register` creates a user with hashed password (bcrypt)
-- [ ] `POST /auth/login` returns JWT access token on valid credentials
-- [ ] JWT contains user ID, role, expiry (15 min)
-- [ ] Duplicate email returns 409
-- [ ] Invalid credentials return 401
-- [ ] Input validation on email and password
+- [x] `POST /auth/register` creates a user with hashed password (bcrypt)
+- [x] `POST /auth/login` returns JWT access token on valid credentials
+- [x] JWT contains user ID, role, expiry (15 min)
+- [x] Duplicate email returns 409
+- [x] Invalid credentials return 401
+- [x] Input validation on email and password
 
 ### Task 005: Refresh tokens + token lifecycle
 **Service**: Core / Go

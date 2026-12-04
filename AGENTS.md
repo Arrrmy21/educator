@@ -74,6 +74,11 @@ docker compose down                  # add -v to also drop the postgres volume
 
 Only the gateway publishes a port. Postgres init scripts in `deploy/postgres/init/` run only when the volume is first created.
 
+Manual API checks: `api.http` in the repo root (IntelliJ HTTP Client). Add requests for every new endpoint.
+
+There is no endpoint that creates admins; registration always creates a student. Promote a user locally with:
+`docker compose exec postgres psql -U "$POSTGRES_USER" -d core_db -c "UPDATE users SET role = 'admin' WHERE lower(email) = 'you@example.com'"` (log in again to get a token with the new role).
+
 ## Database Migrations
 
 - Files: `<service>/migrations/NNNNNN_<name>.up.sql` and `.down.sql`, next number after the highest existing one. They are embedded into the binary (`migrations/embed.go`) and applied on service startup; a failed migration stops the service.
@@ -95,7 +100,8 @@ docker run --rm -v "$PWD/core/migrations:/migrations:ro" --network educator_defa
 - **Layers**: handler → service → repository. Handlers never touch the database; repositories hold no business rules. No skipping layers.
 - **Interfaces**: small, defined by the consumer (service defines the repository interface it needs).
 - **Context**: `context.Context` is the first parameter of every function that does I/O.
-- **Errors**: wrap with `fmt.Errorf("...: %w", err)`. Domain errors are sentinel or typed errors; they are mapped to HTTP status codes in one place per service.
+- **Errors**: wrap with `fmt.Errorf("...: %w", err)`. Domain errors are sentinel or typed errors; they are mapped to HTTP status codes in one place per service (`internal/apierr`). Handlers write responses only through `httpx.Responder`; unknown errors become an opaque 500 and are logged.
+- **Error responses**: `{"error": {"code": "<snake_case>", "message": "...", "fields": {"<field>": "..."}}}`; `fields` only for `validation_failed`. Request bodies are decoded with `httpx.DecodeJSON` (JSON only, 1 MB limit, unknown fields rejected).
 - **Logging**: `log/slog` with the JSON handler. Include the request ID.
 - **Config**: environment variables, read once at startup into a config struct passed down explicitly. No global config, no config files with secrets.
 - **Shutdown**: `signal.NotifyContext` + `http.Server.Shutdown(ctx)`.

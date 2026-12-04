@@ -1,0 +1,26 @@
+// Package apierr maps Core's domain errors to HTTP problems. It is the single place
+// where error-to-status decisions are made for this service.
+package apierr
+
+import (
+	"errors"
+	"net/http"
+
+	"educator/core/internal/auth"
+	"educator/core/internal/httpx"
+	"educator/core/internal/user"
+)
+
+// Map implements httpx.Mapper.
+func Map(err error) (*httpx.Problem, bool) {
+	var ve *auth.ValidationError
+	switch {
+	case errors.As(err, &ve):
+		return &httpx.Problem{Status: http.StatusBadRequest, Code: "validation_failed", Message: "request validation failed", Fields: ve.Fields}, true
+	case errors.Is(err, user.ErrEmailTaken):
+		return &httpx.Problem{Status: http.StatusConflict, Code: "email_taken", Message: "email is already registered"}, true
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		return &httpx.Problem{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "invalid email or password"}, true
+	}
+	return nil, false
+}

@@ -14,11 +14,15 @@ type Config struct {
 	DatabaseURL     string
 	RedisAddr       string
 	ShutdownTimeout time.Duration
+	JWTSecret       string
+	AccessTokenTTL  time.Duration
 }
 
 const (
 	defaultHTTPAddr        = ":8081"
 	defaultShutdownTimeout = 10 * time.Second
+	defaultAccessTokenTTL  = 15 * time.Minute
+	minJWTSecretBytes      = 32 // HS256 key should be at least as long as its 256-bit output
 )
 
 // Load reads the configuration using getenv (os.Getenv in production),
@@ -29,6 +33,8 @@ func Load(getenv func(string) string) (Config, error) {
 		DatabaseURL:     getenv("DATABASE_URL"),
 		RedisAddr:       getenv("REDIS_ADDR"),
 		ShutdownTimeout: defaultShutdownTimeout,
+		JWTSecret:       getenv("JWT_SECRET"),
+		AccessTokenTTL:  defaultAccessTokenTTL,
 	}
 	if cfg.HTTPAddr == "" {
 		cfg.HTTPAddr = defaultHTTPAddr
@@ -41,20 +47,38 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.RedisAddr == "" {
 		missing = append(missing, "REDIS_ADDR")
 	}
+	if cfg.JWTSecret == "" {
+		missing = append(missing, "JWT_SECRET")
+	}
 	if len(missing) > 0 {
 		return Config{}, fmt.Errorf("missing required environment variables: %s", strings.Join(missing, ", "))
 	}
+	if len(cfg.JWTSecret) < minJWTSecretBytes {
+		return Config{}, fmt.Errorf("JWT_SECRET must be at least %d bytes", minJWTSecretBytes)
+	}
 
-	if raw := getenv("SHUTDOWN_TIMEOUT"); raw != "" {
-		d, err := time.ParseDuration(raw)
-		if err != nil {
-			return Config{}, fmt.Errorf("parse SHUTDOWN_TIMEOUT: %w", err)
-		}
-		if d <= 0 {
-			return Config{}, errors.New("SHUTDOWN_TIMEOUT must be positive")
-		}
-		cfg.ShutdownTimeout = d
+	var err error
+	if cfg.ShutdownTimeout, err = positiveDuration(getenv, "SHUTDOWN_TIMEOUT", cfg.ShutdownTimeout); err != nil {
+		return Config{}, err
+	}
+	if cfg.AccessTokenTTL, err = positiveDuration(getenv, "ACCESS_TOKEN_TTL", cfg.AccessTokenTTL); err != nil {
+		return Config{}, err
 	}
 
 	return cfg, nil
+}
+
+func positiveDuration(getenv func(string) string, key string, def time.Duration) (time.Duration, error) {
+	raw := getenv(key)
+	if raw == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("parse %s: %w", key, err)
+	}
+	if d <= 0 {
+		return 0, errors.New(key + " must be positive")
+	}
+	return d, nil
 }

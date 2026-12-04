@@ -1,0 +1,53 @@
+### Manual API checks for the IntelliJ HTTP Client (click ▶ next to a request).
+### Start the stack first: docker compose up -d --build
+@host = http://localhost:8080/api/v1
+
+### Liveness
+GET {{host}}/health
+
+### Readiness (postgres required, redis optional)
+GET {{host}}/ready
+
+### Register — 201
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{"email": "alice@example.com", "password": "correct horse"}
+
+### Register again, other case — 409 email_taken
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{"email": "ALICE@example.com", "password": "correct horse"}
+
+### Register with invalid input — 400 validation_failed with fields
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{"email": "not-an-email", "password": "short"}
+
+### Register with an unknown field — 400 invalid_json
+POST {{host}}/auth/register
+Content-Type: application/json
+
+{"email": "bob@example.com", "password": "correct horse", "role": "admin"}
+
+### Login — 200, saves the token for later requests
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{"email": "alice@example.com", "password": "correct horse"}
+
+> {% client.global.set("access_token", response.body.access_token); %}
+
+### Login with a wrong password — 401 invalid_credentials
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{"email": "alice@example.com", "password": "wrong horse"}
+
+### Login with an unknown email — same 401
+POST {{host}}/auth/login
+Content-Type: application/json
+
+{"email": "nobody@example.com", "password": "correct horse"}

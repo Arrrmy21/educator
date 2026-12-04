@@ -14,10 +14,15 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
+	"golang.org/x/crypto/bcrypt"
 
+	"educator/core/internal/apierr"
+	"educator/core/internal/auth"
 	"educator/core/internal/config"
 	"educator/core/internal/health"
+	"educator/core/internal/httpx"
 	"educator/core/internal/migrate"
+	"educator/core/internal/user"
 	"educator/core/migrations"
 )
 
@@ -73,8 +78,19 @@ func run(log *slog.Logger) error {
 	}
 	log.Info("database migrations applied")
 
+	authSvc, err := auth.NewService(
+		user.NewRepository(db),
+		auth.NewTokenIssuer([]byte(cfg.JWTSecret), cfg.AccessTokenTTL),
+		bcrypt.DefaultCost,
+	)
+	if err != nil {
+		return fmt.Errorf("init auth service: %w", err)
+	}
+	resp := httpx.NewResponder(apierr.Map, log)
+
 	mux := http.NewServeMux()
 	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)
+	auth.NewHandler(authSvc, resp).Register(mux)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
