@@ -138,7 +138,8 @@ All list endpoints use cursor-based pagination: `?cursor=<opaque>&limit=<n>` (de
 | POST | /auth/refresh | no | Exchange the refresh-token cookie for a new access token; rotates the cookie |
 | POST | /auth/logout | no | Revoke the refresh token from the cookie and clear the cookie |
 | GET | /users/me | yes | Get current user profile |
-| GET | /users/me/progress | yes | Get progress across all courses (paginated) |
+| GET | /users/me/progress | yes | Get progress across all courses (paginated), with per-course completion |
+| GET | /users/me/progress/:courseId | yes | Get progress in one enrolled course (403 until Core has seen the enrollment) |
 | POST | /progress | yes | Mark a lesson as started/completed |
 | GET | /health | no | Liveness check |
 | GET | /ready | no | Readiness check (DB, Redis, Kafka connectivity) |

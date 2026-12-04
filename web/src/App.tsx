@@ -7,6 +7,7 @@ import { CourseListPage } from './pages/CourseListPage'
 import { CoursePage } from './pages/CoursePage'
 import { LessonPage } from './pages/LessonPage'
 import { LoginPage } from './pages/LoginPage'
+import { MyCoursesPage } from './pages/MyCoursesPage'
 import { NotFoundPage } from './pages/NotFoundPage'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
@@ -25,6 +26,7 @@ function TopBar() {
           <NavLink to="/" end>
             Courses
           </NavLink>
+          <NavLink to="/my-courses">My courses</NavLink>
           <NavLink to="/profile">Profile</NavLink>
         </nav>
       )}
@@ -41,6 +43,7 @@ export function App() {
           <Route path="/" element={signedIn(<CourseListPage />)} />
           <Route path="/courses/:courseId" element={signedIn(<CoursePage />)} />
           <Route path="/courses/:courseId/lessons/:lessonId" element={signedIn(<LessonPage />)} />
+          <Route path="/my-courses" element={signedIn(<MyCoursesPage />)} />
           <Route path="/profile" element={signedIn(<ProfilePage />)} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />

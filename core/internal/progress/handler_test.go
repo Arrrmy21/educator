@@ -64,6 +64,47 @@ func (f *fakeStore) ListCourses(_ context.Context, _, cursor string, limit int) 
 	}}}, "next", nil
 }
 
+func (f *fakeStore) GetCourse(_ context.Context, _, id string) (progress.CourseProgress, error) {
+	if id != courseID {
+		return progress.CourseProgress{}, progress.ErrNotEnrolled
+	}
+	return progress.CourseProgress{CourseID: courseID, Title: "Go", Lessons: []progress.LessonProgress{
+		{LessonID: lessonID, Title: "Intro", Status: progress.StatusCompleted},
+	}}, nil
+}
+
+func TestCourse(t *testing.T) {
+	tests := []struct {
+		name       string
+		target     string
+		userID     string
+		wantStatus int
+		wantCode   string
+	}{
+		{"enrolled", "/users/me/progress/" + courseID, userID, http.StatusOK, ""},
+		{"not enrolled (yet)", "/users/me/progress/44444444-4444-4444-4444-444444444444", userID, http.StatusForbidden, "not_enrolled"},
+		{"no caller", "/users/me/progress/" + courseID, "", http.StatusUnauthorized, "unauthenticated"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := serve(&fakeStore{}, http.MethodGet, tt.target, tt.userID, "")
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body %s", rec.Code, tt.wantStatus, rec.Body)
+			}
+			if tt.wantCode != "" {
+				if got := errorCode(t, rec); got != tt.wantCode {
+					t.Errorf("code = %q, want %q", got, tt.wantCode)
+				}
+				return
+			}
+			var v progress.CourseView
+			if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || v.CourseID != courseID || !v.Completed || v.CompletionPercent != 100 {
+				t.Errorf("view = %+v, %v", v, err)
+			}
+		})
+	}
+}
+
 func serve(store *fakeStore, method, target, caller, body string) *httptest.ResponseRecorder {
 	mux := http.NewServeMux()
 	resp := httpx.NewResponder(apierr.Map, slog.New(slog.NewTextHandler(io.Discard, nil)))

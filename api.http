@@ -208,6 +208,11 @@ Content-Type: application/json
 
 {"lesson_id": "00000000-0000-0000-0000-000000000000", "status": "started"}
 
+### Progress in one course — 200, same entry as in the list; 403 not_enrolled until Core
+### has seen the enrollment
+GET {{host}}/users/me/progress/{{course_id}}
+Authorization: Bearer {{access_token}}
+
 ### My progress — 200 {"data": [{"course_id", "title", "enrolled_at", "total_lessons", "completed_lessons",
 ### "completion_percent", "completed", "lessons": [...]}], "next_cursor"}
 GET {{host}}/users/me/progress?limit=20

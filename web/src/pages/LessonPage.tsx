@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { getCourseContent } from '../api/courses'
+import { describeError } from '../api/errors'
+import { getCourseProgress, recordProgress } from '../api/progress'
 import { useApi } from '../api/useApi'
 import { LessonContent } from '../lessons/LessonContent'
 import { LoadError, Loading } from './LoadError'
@@ -10,6 +12,15 @@ export function LessonPage() {
   const { courseId = '', lessonId = '' } = useParams()
   const loadContent = useCallback(() => getCourseContent(courseId), [courseId])
   const [result, reload] = useApi(loadContent)
+  const loadProgress = useCallback(() => getCourseProgress(courseId), [courseId])
+  // Optional: without it (Core lagging behind the enrollment, or down) lessons simply
+  // show no ticks, and marking still works.
+  const [progress] = useApi(loadProgress)
+  const [markedDone, setMarkedDone] = useState<ReadonlySet<string>>(new Set())
+  const completed = new Set(markedDone)
+  if (progress.state === 'ready') {
+    for (const l of progress.data.lessons) if (l.status === 'completed') completed.add(l.lesson_id)
+  }
   const titleRef = useRef<HTMLHeadingElement>(null)
   const shownLesson = useRef(lessonId)
   const ready = result.state === 'ready'
@@ -69,7 +80,19 @@ export function LessonPage() {
         <ol>
           {lessons.map((l) => (
             <li key={l.id}>
-              <NavLink to={`/courses/${course.id}/lessons/${l.id}`}>{l.title}</NavLink>
+              <NavLink to={`/courses/${course.id}/lessons/${l.id}`}>
+                {l.title}
+                {completed.has(l.id) && (
+                  <>
+                    <span className="done-mark" aria-hidden="true">
+                      {' '}
+                      ✓
+                    </span>
+                    {' '}
+                    <span className="visually-hidden">(completed)</span>
+                  </>
+                )}
+              </NavLink>
             </li>
           ))}
         </ol>
@@ -81,6 +104,12 @@ export function LessonPage() {
               {lesson.title}
             </h1>
             <LessonContent content={lesson.content} />
+            <CompleteLesson
+              key={lesson.id}
+              lessonId={lesson.id}
+              done={completed.has(lesson.id)}
+              onDone={() => setMarkedDone((prev) => new Set(prev).add(lesson.id))}
+            />
             {(prev || next) && (
               <nav className="pager" aria-label="Lesson pages">
                 {prev ? <Link to={`/courses/${course.id}/lessons/${prev.id}`}>← {prev.title}</Link> : <span />}
@@ -95,6 +124,58 @@ export function LessonPage() {
           </>
         )}
       </article>
+    </div>
+  )
+}
+
+function CompleteLesson({ lessonId, done, onDone }: { lessonId: string; done: boolean; onDone: () => void }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const statusRef = useRef<HTMLParagraphElement>(null)
+  const justMarked = useRef(false)
+
+  // The button disappears on success; keep keyboard and screen-reader users in place.
+  useEffect(() => {
+    if (done && justMarked.current) statusRef.current?.focus()
+  }, [done])
+
+  async function markCompleted() {
+    setSaving(true)
+    setError(null)
+    try {
+      await recordProgress(lessonId, 'completed')
+      justMarked.current = true
+      onDone()
+    } catch (err) {
+      // Core learns of enrollments and lessons from events, so right after enrolling or
+      // publishing it may not know them for a moment.
+      if (err instanceof ApiError && (err.code === 'not_enrolled' || err.code === 'lesson_not_found')) {
+        setError("Your progress can't be saved yet. Try again in a moment.")
+      } else {
+        setError(`Couldn't save your progress. ${describeError(err).message ?? ''}`.trim())
+      }
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (done) {
+    return (
+      <p className="lesson-done" role="status" ref={statusRef} tabIndex={-1}>
+        <span className="badge">Completed</span>
+      </p>
+    )
+  }
+  return (
+    <div className="lesson-done">
+      {error && (
+        <p role="alert" className="form-error">
+          {error}
+        </p>
+      )}
+      <button type="button" className="inline" disabled={saving} onClick={() => void markCompleted()}>
+        {saving ? 'Saving…' : 'Mark as completed'}
+      </button>
     </div>
   )
 }

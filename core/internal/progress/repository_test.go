@@ -249,6 +249,24 @@ func TestListCourses(t *testing.T) {
 		t.Errorf("older course completion = %+v", cp)
 	}
 
+	t.Run("one course", func(t *testing.T) {
+		c, err := repo.GetCourse(ctx, user, older)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Title != "Older" || len(c.Lessons) != 2 || c.Lessons[1].Status != progress.StatusCompleted {
+			t.Errorf("GetCourse = %+v", c)
+		}
+		if p, err := repo.GetCourse(ctx, user, pending); err != nil || p.Title != "" || len(p.Lessons) != 0 {
+			t.Errorf("course without snapshot = %+v, %v", p, err)
+		}
+		for _, id := range []string{newer, "not-a-uuid"} {
+			if _, err := repo.GetCourse(ctx, other, id); !errors.Is(err, progress.ErrNotEnrolled) {
+				t.Errorf("%s: err = %v, want ErrNotEnrolled", id, err)
+			}
+		}
+	})
+
 	if _, _, err := repo.ListCourses(ctx, user, "not-a-cursor", 2); err != progress.ErrInvalidCursor {
 		t.Errorf("bad cursor: err = %v, want ErrInvalidCursor", err)
 	}

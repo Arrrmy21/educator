@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -27,6 +28,8 @@ type Repository struct {
 func NewRepository(db *pgxpool.Pool) *Repository {
 	return &Repository{db: db}
 }
+
+const pgInvalidTextRepresentation = "22P02"
 
 const progressColumns = `user_id, lesson_id, course_id, status, completed_at, updated_at`
 
@@ -133,39 +136,68 @@ func (r *Repository) ListCourses(ctx context.Context, userID, cursor string, lim
 		last := courses[limit-1]
 		next = encodeCursor(last.EnrolledAt, last.CourseID)
 	}
-	if len(courses) == 0 {
-		return courses, "", nil
+	if err := r.loadLessons(ctx, userID, courses); err != nil {
+		return nil, "", err
 	}
+	return courses, next, nil
+}
 
+// GetCourse returns the user's progress in one enrolled course. It returns
+// ErrNotEnrolled if Core has no such enrollment (yet), or the ID is not a UUID.
+func (r *Repository) GetCourse(ctx context.Context, userID, courseID string) (CourseProgress, error) {
+	var c CourseProgress
+	err := r.db.QueryRow(ctx, `
+		SELECT e.course_id, COALESCE(c.title, ''), e.enrolled_at
+		FROM enrollments e LEFT JOIN course_cache c ON c.course_id = e.course_id
+		WHERE e.user_id = $1 AND e.course_id = $2`, userID, courseID).Scan(&c.CourseID, &c.Title, &c.EnrolledAt)
+	var pgErr *pgconn.PgError
+	if errors.Is(err, pgx.ErrNoRows) || (errors.As(err, &pgErr) && pgErr.Code == pgInvalidTextRepresentation) {
+		return CourseProgress{}, ErrNotEnrolled
+	}
+	if err != nil {
+		return CourseProgress{}, fmt.Errorf("get enrolled course: %w", err)
+	}
+	courses := []CourseProgress{c}
+	if err := r.loadLessons(ctx, userID, courses); err != nil {
+		return CourseProgress{}, err
+	}
+	return courses[0], nil
+}
+
+// loadLessons fills in the lessons of courses, with the user's status, in one query.
+func (r *Repository) loadLessons(ctx context.Context, userID string, courses []CourseProgress) error {
+	if len(courses) == 0 {
+		return nil
+	}
 	ids := make([]string, len(courses))
 	index := make(map[string]int, len(courses))
 	for i, c := range courses {
 		ids[i], index[c.CourseID] = c.CourseID, i
 		courses[i].Lessons = []LessonProgress{}
 	}
-	rows, err = r.db.Query(ctx, `
+	rows, err := r.db.Query(ctx, `
 		SELECT l.course_id, l.lesson_id, l.title, COALESCE(p.status, 'not_started'), p.completed_at
 		FROM course_cache_lessons l
 		LEFT JOIN user_progress p ON p.lesson_id = l.lesson_id AND p.user_id = $1
 		WHERE l.course_id = ANY($2::uuid[])
 		ORDER BY l.sort_order, l.lesson_id`, userID, ids)
 	if err != nil {
-		return nil, "", fmt.Errorf("list lesson progress: %w", err)
+		return fmt.Errorf("list lesson progress: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var courseID string
 		var l LessonProgress
 		if err := rows.Scan(&courseID, &l.LessonID, &l.Title, &l.Status, &l.CompletedAt); err != nil {
-			return nil, "", fmt.Errorf("list lesson progress: %w", err)
+			return fmt.Errorf("list lesson progress: %w", err)
 		}
 		i := index[courseID]
 		courses[i].Lessons = append(courses[i].Lessons, l)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, "", fmt.Errorf("list lesson progress: %w", err)
+		return fmt.Errorf("list lesson progress: %w", err)
 	}
-	return courses, next, nil
+	return nil
 }
 
 // A cursor is the base64url form of "<enrolled_at RFC 3339>|<course id>" of the last

@@ -28,6 +28,8 @@ type Store interface {
 	// ListCourses returns a page of the user's enrolled courses, newest enrollment first,
 	// with lesson progress, and the cursor of the next page ("" if none).
 	ListCourses(ctx context.Context, userID, cursor string, limit int) ([]CourseProgress, string, error)
+	// GetCourse returns the user's progress in one enrolled course, or ErrNotEnrolled.
+	GetCourse(ctx context.Context, userID, courseID string) (CourseProgress, error)
 }
 
 // Service implements progress tracking.
@@ -86,4 +88,14 @@ func (s *Service) List(ctx context.Context, userID string, req page.Request) ([]
 		return nil, "", fmt.Errorf("list progress: %w", err)
 	}
 	return items, next, nil
+}
+
+// Course returns the user's progress in one enrolled course. Core learns of
+// enrollments from events, so right after enrolling it may still be ErrNotEnrolled.
+func (s *Service) Course(ctx context.Context, userID, courseID string) (CourseProgress, error) {
+	c, err := s.store.GetCourse(ctx, userID, courseID)
+	if err != nil {
+		return CourseProgress{}, fmt.Errorf("get course progress: %w", err)
+	}
+	return c, nil
 }

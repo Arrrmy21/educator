@@ -23,6 +23,7 @@ func NewHandler(svc *Service, resp httpx.Responder) *Handler {
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /progress", identity.RequireUser(h.resp, h.record))
 	mux.HandleFunc("GET /users/me/progress", identity.RequireUser(h.resp, h.list))
+	mux.HandleFunc("GET /users/me/progress/{courseId}", identity.RequireUser(h.resp, h.course))
 }
 
 type recordRequest struct {
@@ -62,4 +63,14 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 		views = append(views, NewCourseView(c))
 	}
 	h.resp.JSON(w, http.StatusOK, page.New(views, next))
+}
+
+func (h *Handler) course(w http.ResponseWriter, r *http.Request) {
+	caller, _ := identity.FromContext(r.Context())
+	c, err := h.svc.Course(r.Context(), caller.UserID, r.PathValue("courseId"))
+	if err != nil {
+		h.resp.Error(w, r, err)
+		return
+	}
+	h.resp.JSON(w, http.StatusOK, NewCourseView(c))
 }

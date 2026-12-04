@@ -33,7 +33,7 @@
 | 024 | CI/CD pipeline | Infra | 002 | todo |
 | 025 | Web UI scaffold + auth pages | Web / React | 006 | done |
 | 026 | Web UI: catalog, enrollment, lessons | Web / React | 025, 011, 014 | done |
-| 027 | Web UI: progress | Web / React | 026, 016 | todo |
+| 027 | Web UI: progress | Web / React | 026, 016 | done |
 | 028 | Web UI: video player | Web / React | 026, 020 | todo |
 
 **Parallelism**: Tasks 007 (Content scaffolding), 012 (Kafka), 022 (observability), 023a (logging), and 024 (CI/CD) can all start as soon as 002 is done. Auth chain (003–006) and Content chain (007–011) run in parallel, merging at 008 when admin endpoints need JWT. Web UI tasks (025–028, [ADR-0004](adr/0004-web-frontend.md)) each follow the API they consume; 025 is the first browser-testable milestone.
@@ -382,10 +382,10 @@
 **Dependencies**: 026, 016
 **Description**: Show and update learning progress.
 **Acceptance criteria**:
-- [ ] "Mark as completed" on a lesson calls `POST /progress`
-- [ ] Progress bar per course from `GET /users/me/progress` completion percentage
-- [ ] "My courses" page lists enrolled courses with progress
-- [ ] Completed course is visibly marked
+- [x] "Mark as completed" on a lesson calls `POST /progress`
+- [x] Progress bar per course from `GET /users/me/progress` completion percentage
+- [x] "My courses" page lists enrolled courses with progress
+- [x] Completed course is visibly marked
 
 ### Task 028: Web UI — video player
 **Service**: Web / React
