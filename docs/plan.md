@@ -16,7 +16,7 @@
 | 010 | Course listing + detail (student) | Content / Go | 009 | done |
 | 011 | Enrollment | Content / Go | 010 | done |
 | 012 | Kafka infrastructure | Infra | 002 | done |
-| 013a | Cross-service events: enrollment + publish | Core + Content / Go | 011, 012 | todo |
+| 013a | Cross-service events: enrollment + publish | Core + Content / Go | 011, 012 | done |
 | 013b | Cross-service events: deletion + DLQ | Core + Content / Go | 013a | todo |
 | 014 | Enrollment verification in gateway | Gateway / Nginx | 011 | done |
 | 015 | Progress tracking | Core / Go | 006, 003 | todo |
@@ -188,11 +188,11 @@
 **Dependencies**: 011, 012
 **Description**: Wire Kafka producers and consumers for enrollment and publish events. Establish the shared event framework (serialization, consumer group config, idempotent handlers).
 **Acceptance criteria**:
-- [ ] Content produces `user.enrolled` → Core consumes (caches enrollment data)
-- [ ] Content produces `course.published` → Core consumes (caches course metadata)
-- [ ] Core produces `lesson.completed` → Content consumes (tracks completion stats)
-- [ ] Consumers are idempotent (upsert by entity ID)
-- [ ] Shared Kafka producer/consumer Go package usable by all services
+- [x] Content produces `user.enrolled` → Core consumes (caches enrollment data)
+- [x] Content produces `course.published` → Core consumes (caches course metadata)
+- [ ] Core produces `lesson.completed` → Content consumes (tracks completion stats). Content consumer done; Core produces it from progress, task 015
+- [x] Consumers are idempotent (upsert by entity ID)
+- [x] Shared Kafka producer/consumer Go package usable by all services
 
 ### Task 013b: Cross-service events — deletion + DLQ
 **Service**: Core + Content / Go

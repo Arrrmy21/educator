@@ -125,6 +125,25 @@ func TestCoursesMigration(t *testing.T) {
 		}
 	})
 
+	t.Run("outbox and completions", func(t *testing.T) {
+		var eventID string
+		var id int64
+		err := pool.QueryRow(ctx, `INSERT INTO outbox (topic, key, payload) VALUES ('t', 'k', '{}') RETURNING id, event_id`).Scan(&id, &eventID)
+		if err != nil || id == 0 || eventID == "" {
+			t.Fatalf("outbox insert: id = %d, event_id = %q, err = %v", id, eventID, err)
+		}
+		const row = `INSERT INTO lesson_completions (user_id, lesson_id, course_id, completed_at)
+			VALUES ('11111111-1111-1111-1111-111111111111', '22222222-2222-2222-2222-222222222222', '33333333-3333-3333-3333-333333333333', now())`
+		if _, err := pool.Exec(ctx, row); err != nil {
+			t.Fatal(err)
+		}
+		_, err = pool.Exec(ctx, row)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != pgUniqueViolation {
+			t.Errorf("duplicate completion: err = %v, want SQLSTATE %s", err, pgUniqueViolation)
+		}
+	})
+
 	t.Run("catalog index", func(t *testing.T) {
 		var exists bool
 		if err := pool.QueryRow(ctx, `SELECT to_regclass('public.courses_catalog_idx') IS NOT NULL`).Scan(&exists); err != nil {

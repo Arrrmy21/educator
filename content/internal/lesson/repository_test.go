@@ -3,9 +3,11 @@ package lesson_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"educator/content/internal/lesson"
@@ -20,6 +22,28 @@ func newCourse(t *testing.T, db *pgxpool.Pool) string {
 		t.Fatal(err)
 	}
 	return id
+}
+
+// takeEvents returns the topic and key of every outbox row, oldest first, and empties
+// the outbox.
+func takeEvents(t *testing.T, db *pgxpool.Pool) []string {
+	t.Helper()
+	ctx := context.Background()
+	rows, err := db.Query(ctx, `SELECT topic || ' ' || key FROM outbox ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `DELETE FROM outbox`); err != nil {
+		t.Fatal(err)
+	}
+	if out == nil {
+		out = []string{}
+	}
+	return out
 }
 
 func deleteCourse(t *testing.T, db *pgxpool.Pool, id string) {
@@ -132,6 +156,39 @@ func TestRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("changes in a published course emit snapshots", func(t *testing.T) {
+		pub := newCourse(t, db)
+		if _, err := db.Exec(ctx, `UPDATE courses SET status = 'published' WHERE id = $1`, pub); err != nil {
+			t.Fatal(err)
+		}
+		takeEvents(t, db)
+		l, err := repo.Create(ctx, pub, "Intro", "", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Update(ctx, l.ID, "Intro", "", 0, lesson.StatusPublished); err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.Delete(ctx, l.ID); err != nil {
+			t.Fatal(err)
+		}
+		want := "course.published " + pub
+		if got := takeEvents(t, db); !slices.Equal(got, []string{want, want, want}) {
+			t.Errorf("events = %v, want three snapshots of %s", got, pub)
+		}
+
+		draft := newCourse(t, db)
+		if _, err := repo.Create(ctx, draft, "x", "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := repo.Create(ctx, "00000000-0000-0000-0000-000000000000", "x", "", nil); err == nil {
+			t.Fatal("create in unknown course succeeded")
+		}
+		if got := takeEvents(t, db); len(got) != 0 {
+			t.Errorf("events = %v, want none for a draft course or a failed write", got)
+		}
+	})
+
 	t.Run("unknown and malformed IDs", func(t *testing.T) {
 		const unknown = "00000000-0000-0000-0000-000000000000"
 		for _, id := range []string{unknown, "not-a-uuid"} {
@@ -171,7 +228,8 @@ func TestCreateWaitsForConcurrentCourseDelete(t *testing.T) {
 		done <- err
 	}()
 
-	// Commit only once the insert is provably waiting on the course row lock; a fixed
+	// Commit only once Create is provably waiting on the course row lock (it locks the
+	// course before inserting; see snapshot.LockCourse); a fixed
 	// sleep would let a slow machine commit first and pass without testing the lock.
 	deadline := time.Now().Add(10 * time.Second)
 	for {
@@ -182,7 +240,8 @@ func TestCreateWaitsForConcurrentCourseDelete(t *testing.T) {
 		}
 		var waiting int
 		err := db.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
-			WHERE wait_event_type = 'Lock' AND query LIKE '%INSERT INTO lessons%' AND pid <> pg_backend_pid()`).Scan(&waiting)
+			WHERE wait_event_type = 'Lock' AND query LIKE '%FROM courses WHERE id = $1 AND deleted_at IS NULL FOR UPDATE%'
+			AND pid <> pg_backend_pid()`).Scan(&waiting)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -213,5 +272,90 @@ func TestCreateWaitsForConcurrentCourseDelete(t *testing.T) {
 	}
 	if n != 0 {
 		t.Errorf("lessons under the deleted course = %d, want 0", n)
+	}
+}
+
+// A lesson delete that commits while an update or a second delete of the same lesson
+// waits for the course lock must win: the waiting write then reports ErrNotFound
+// instead of changing the deleted lesson.
+func TestWriteAfterConcurrentLessonDelete(t *testing.T) {
+	db := testdb.Migrated(t, migrations.FS)
+	repo := lesson.NewRepository(db)
+	ctx := context.Background()
+
+	writes := map[string]func(id string) error{
+		"update": func(id string) error {
+			_, err := repo.Update(ctx, id, "Late", "", 0, lesson.StatusDraft)
+			return err
+		},
+		"delete": func(id string) error { return repo.Delete(ctx, id) },
+	}
+	for name, write := range writes {
+		t.Run(name, func(t *testing.T) {
+			courseID := newCourse(t, db)
+			l, err := repo.Create(ctx, courseID, "Doomed", "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// The concurrent Delete: holds the course lock and soft-deletes the lesson.
+			tx, err := db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, `SELECT 1 FROM courses WHERE id = $1 FOR UPDATE`, courseID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE lessons SET deleted_at = now() WHERE id = $1`, l.ID); err != nil {
+				t.Fatal(err)
+			}
+
+			done := make(chan error, 1)
+			go func() { done <- write(l.ID) }()
+			waitForLockWait(t, db, `%FOR UPDATE OF c%`, done)
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err := <-done:
+				if !errors.Is(err, lesson.ErrNotFound) {
+					t.Fatalf("err = %v, want ErrNotFound", err)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("write still blocked after the delete committed")
+			}
+			var title string
+			if err := db.QueryRow(ctx, `SELECT title FROM lessons WHERE id = $1`, l.ID).Scan(&title); err != nil || title != "Doomed" {
+				t.Errorf("title = %q, %v; the deleted lesson was changed", title, err)
+			}
+		})
+	}
+}
+
+// waitForLockWait returns once another session runs a statement matching pattern and
+// waits on a lock; it fails if done delivers first or nothing waits within 10s.
+func waitForLockWait(t *testing.T, db *pgxpool.Pool, pattern string, done <-chan error) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		select {
+		case err := <-done:
+			t.Fatalf("returned before the concurrent transaction committed: %v", err)
+		default:
+		}
+		var waiting int
+		err := db.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity
+			WHERE wait_event_type = 'Lock' AND query LIKE $1 AND pid <> pg_backend_pid()`, pattern).Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting == 1 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("never waited for the lock")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

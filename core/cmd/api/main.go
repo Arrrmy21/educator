@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -19,6 +20,8 @@ import (
 	"educator/core/internal/apierr"
 	"educator/core/internal/auth"
 	"educator/core/internal/config"
+	"educator/core/internal/course"
+	"educator/core/internal/enrollment"
 	"educator/core/internal/user"
 	"educator/core/migrations"
 	"educator/pkg/health"
@@ -31,6 +34,7 @@ const (
 	startupPingTimeout = 5 * time.Second
 	readyCheckTimeout  = 2 * time.Second
 	topicRetryInterval = 5 * time.Second
+	consumerGroup      = "core"
 )
 
 func main() {
@@ -78,6 +82,11 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer kcl.Close()
+	consumer, err := kafka.NewConsumer(cfg.KafkaBrokers, consumerGroup, kafka.TopicUserEnrolled, kafka.TopicCoursePublished)
+	if err != nil {
+		return err
+	}
+	defer consumer.Close()
 
 	required := map[string]health.Checker{"postgres": db}
 	// Redis is a cache and Kafka carries only async events: per docs/architecture.md
@@ -93,15 +102,29 @@ func run(log *slog.Logger) error {
 		log.Warn("starting without optional dependency", "error", err)
 	}
 
-	// Cancelled before the deferred kcl.Close runs, also when run returns early.
-	topicsCtx, cancelTopics := context.WithCancel(ctx)
-	defer cancelTopics()
-	go kafka.EnsureTopicsUntilDone(topicsCtx, kcl, log, topicRetryInterval, kafka.TopicLessonCompleted)
+	// Background workers are stopped and waited for before the deferred client Close
+	// calls run (defers run in reverse), also when run returns early. Not derived from
+	// the signal: on SIGTERM they keep running until the HTTP server has drained, so
+	// events from the last requests are still published.
+	bgCtx, cancelBg := context.WithCancel(context.WithoutCancel(ctx))
+	var bg sync.WaitGroup
+	defer func() { cancelBg(); bg.Wait() }()
+	bg.Go(func() { kafka.EnsureTopicsUntilDone(bgCtx, kcl, log, topicRetryInterval, kafka.TopicLessonCompleted) })
 
 	if err := migrate.Up(ctx, cfg.DatabaseURL, migrations.FS); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
 	}
 	log.Info("database migrations applied")
+
+	// After migrations: the handlers write to the cache tables.
+	enrollments := enrollment.NewService(enrollment.NewRepository(db))
+	courses := course.NewService(course.NewRepository(db))
+	bg.Go(func() {
+		kafka.Consume(bgCtx, consumer, log, map[string]kafka.Handler{
+			kafka.TopicUserEnrolled:    kafka.HandlerFor(enrollments.HandleUserEnrolled),
+			kafka.TopicCoursePublished: kafka.HandlerFor(courses.HandleCoursePublished),
+		})
+	})
 
 	users := user.NewRepository(db)
 	authSvc, err := auth.NewService(

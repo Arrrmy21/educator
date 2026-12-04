@@ -8,6 +8,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"educator/content/internal/snapshot"
 )
 
 // Repository stores courses in PostgreSQL (content_db).
@@ -34,13 +36,20 @@ func (r *Repository) Create(ctx context.Context, title, description string) (Cou
 	return c, nil
 }
 
-// Update replaces the editable fields of an active course and bumps updated_at.
+// Update replaces the editable fields of an active course and bumps updated_at. If the
+// course is published afterwards, a course.published snapshot goes to the outbox in the
+// same transaction; the UPDATE's row lock orders it after any concurrent change.
 func (r *Repository) Update(ctx context.Context, id, title, description string, status Status) (Course, error) {
 	uid, err := parseID(id)
 	if err != nil {
 		return Course{}, err
 	}
-	row := r.db.QueryRow(ctx,
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return Course{}, fmt.Errorf("update course: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	row := tx.QueryRow(ctx,
 		`UPDATE courses SET title = $2, description = $3, status = $4, updated_at = now()
 		 WHERE id = $1 AND deleted_at IS NULL RETURNING `+courseColumns,
 		uid, title, description, status)
@@ -49,6 +58,12 @@ func (r *Repository) Update(ctx context.Context, id, title, description string, 
 		return Course{}, ErrNotFound
 	}
 	if err != nil {
+		return Course{}, fmt.Errorf("update course: %w", err)
+	}
+	if err := snapshot.CoursePublished(ctx, tx, c.ID); err != nil {
+		return Course{}, fmt.Errorf("update course: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return Course{}, fmt.Errorf("update course: %w", err)
 	}
 	return c, nil

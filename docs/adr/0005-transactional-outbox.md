@@ -1,0 +1,48 @@
+# ADR-0005: Events via Transactional Outbox and Snapshot Events
+
+**Status**: Accepted
+**Date**: 2026-12-04
+
+## Context
+
+Services exchange domain events over Kafka (architecture.md, "Asynchronous (Kafka)"). The failure-mode table promises that when Kafka is down, sync paths keep working and "events [are] replayed when Kafka recovers". Publishing straight after a database commit cannot keep that promise: an event is lost when Kafka is down or the process dies between the commit and the publish.
+
+Core also needs data it does not own: which users are enrolled where, and which lessons a course has (to accept progress only for lessons of courses the user is enrolled in, and to compute completion on read).
+
+## Decision
+
+### Transactional outbox
+
+- Each producing service has an `outbox` table in its own database. A change and its event are written in the same transaction (`pkg/outbox.Add`).
+- A relay goroutine in the same service (`pkg/outbox.Relay`) reads the oldest rows (`FOR UPDATE SKIP LOCKED`), produces them to Kafka, and deletes them in the same transaction. A round gives up after a produce timeout, so while Kafka is down the transaction is rolled back, the failure is logged, and the rows wait; nothing is lost.
+- Delivery is at-least-once: a crash between produce and commit publishes a row again. Consumers must be idempotent (AGENTS.md).
+
+### Envelope
+
+Every record value is `{"id", "type", "occurred_at", "data"}` (`pkg/events.Envelope`):
+- `id`: unique event ID (UUID), for logs and deduplication.
+- `type`: the topic name.
+- `data`: the event payload, one struct per topic in `pkg/events`.
+
+The record key is the entity the consumer orders by (course ID for course events, user ID for per-user events), so related events share a partition.
+
+### `course.published` is a snapshot
+
+`course.published` carries the course title, its published lessons and a `version`, not a delta. Content emits it whenever a published course changes: publish, edit while published, and any lesson create, update or delete in a published course. Core replaces its cached copy if the snapshot's `version` is newer, so redelivered or overtaken snapshots change nothing.
+
+`version` is a per-course counter (`courses.snapshot_version`), increased when the snapshot is taken. Every write that emits a snapshot holds the course row lock (lesson writes take it first with `FOR UPDATE`; a course update holds it through its `UPDATE`), so concurrent edits of one course are serialized and the counter follows commit order. It lives on the course, not in the outbox, so recreating the outbox table cannot make new snapshots look old.
+
+Unpublishing (back to draft) emits nothing: Core keeps the last snapshot, and students keep their progress. Deletion is a separate event (`course.deleted`, task 013b).
+
+### Consumers
+
+`pkg/kafka.Consume` runs a consumer group, handles records one at a time, and commits offsets only after the handler succeeded. A failing handler is retried with backoff; poison messages go to a dead-letter topic (task 013b).
+
+Known limit: while a handler keeps failing (e.g. its database is down), the member holds its partitions and blocks group rebalances. With one replica per service this only delays events; with several, a joining member makes the broker evict the blocked one after the rebalance timeout, and its uncommitted batch is handled again by the new owner (still at-least-once).
+
+## Consequences
+
+- Sync paths never wait on Kafka; events are delayed, not lost, while it is down.
+- Each producing service gets an `outbox` table and a relay goroutine. With several replicas, `SKIP LOCKED` lets relays share the work, but per-key ordering then relies on `version` checks in consumers.
+- Repositories write outbox rows in the transaction of the change they persist.
+- Core's copies of enrollments and course metadata are eventually consistent: a progress request right after enrolling can fail until `user.enrolled` arrives (usually within a second).

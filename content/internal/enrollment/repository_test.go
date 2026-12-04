@@ -2,7 +2,9 @@ package enrollment_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -10,6 +12,7 @@ import (
 
 	"educator/content/internal/enrollment"
 	"educator/content/migrations"
+	"educator/pkg/events"
 	"educator/pkg/testdb"
 )
 
@@ -28,6 +31,33 @@ func newCourse(t *testing.T, db *pgxpool.Pool, status string, deleted bool) stri
 		t.Fatal(err)
 	}
 	return id
+}
+
+// takeEnrolled returns the user.enrolled events in the outbox and empties it.
+func takeEnrolled(t *testing.T, db *pgxpool.Pool) []events.UserEnrolled {
+	t.Helper()
+	rows, err := db.Query(context.Background(), `DELETE FROM outbox RETURNING topic, key, payload`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []events.UserEnrolled
+	for rows.Next() {
+		var topic, key string
+		var payload []byte
+		if err := rows.Scan(&topic, &key, &payload); err != nil {
+			t.Fatal(err)
+		}
+		var e events.UserEnrolled
+		if err := json.Unmarshal(payload, &e); err != nil {
+			t.Fatal(err)
+		}
+		if topic != "user.enrolled" || key != e.UserID {
+			t.Errorf("topic = %q, key = %q; want user.enrolled keyed by the user", topic, key)
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 func TestRepository(t *testing.T) {
@@ -59,9 +89,29 @@ func TestRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("enrolling emits user.enrolled", func(t *testing.T) {
+		got := takeEnrolled(t, db)
+		if len(got) != 1 || got[0].UserID != user || got[0].CourseID != course || got[0].EnrolledAt.IsZero() {
+			t.Errorf("events = %+v, want one for %s in %s", got, user, course)
+		}
+	})
+
 	t.Run("duplicate", func(t *testing.T) {
 		if _, err := repo.Create(ctx, user, course); !errors.Is(err, enrollment.ErrAlreadyEnrolled) {
 			t.Errorf("err = %v, want ErrAlreadyEnrolled", err)
+		}
+		if got := takeEnrolled(t, db); len(got) != 0 {
+			t.Errorf("events = %+v, want none for a rejected enrollment", got)
+		}
+	})
+
+	t.Run("event IDs are canonical", func(t *testing.T) {
+		c := newCourse(t, db, "published", false)
+		if _, err := repo.Create(ctx, other, strings.ToUpper(c)); err != nil {
+			t.Fatal(err)
+		}
+		if got := takeEnrolled(t, db); len(got) != 1 || got[0].CourseID != c {
+			t.Errorf("events = %+v, want course ID %s", got, c)
 		}
 	})
 

@@ -59,6 +59,36 @@ func TestUsersMigration(t *testing.T) {
 		}
 	})
 
+	t.Run("content caches", func(t *testing.T) {
+		const (
+			userID   = "11111111-1111-1111-1111-111111111111"
+			courseID = "22222222-2222-2222-2222-222222222222"
+			lessonID = "33333333-3333-3333-3333-333333333333"
+		)
+		stmts := []string{
+			`INSERT INTO enrollments (user_id, course_id, enrolled_at) VALUES ('` + userID + `', '` + courseID + `', now())`,
+			`INSERT INTO course_cache (course_id, title, version) VALUES ('` + courseID + `', 'Go', 1)`,
+			`INSERT INTO course_cache_lessons (lesson_id, course_id, title, sort_order) VALUES ('` + lessonID + `', '` + courseID + `', 'Intro', 0)`,
+		}
+		for _, sql := range stmts {
+			if _, err := pool.Exec(ctx, sql); err != nil {
+				t.Fatalf("%s: %v", sql, err)
+			}
+		}
+		_, err := pool.Exec(ctx, stmts[0])
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != pgUniqueViolation {
+			t.Errorf("duplicate enrollment: err = %v, want SQLSTATE %s", err, pgUniqueViolation)
+		}
+		if _, err := pool.Exec(ctx, `DELETE FROM course_cache WHERE course_id = '`+courseID+`'`); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM course_cache_lessons`).Scan(&n); err != nil || n != 0 {
+			t.Errorf("lessons after deleting their course = %d, %v; want 0 (cascade)", n, err)
+		}
+	})
+
 	if err := migrate.Up(ctx, dsn, migrations.FS); err != nil {
 		t.Fatalf("second Up must be a no-op: %v", err)
 	}

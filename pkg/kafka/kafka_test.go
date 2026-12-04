@@ -85,7 +85,8 @@ func TestProduceConsume(t *testing.T) {
 	}
 
 	details, err := kadm.NewClient(admin).ListTopics(ctx, topic, startupTopic)
-	if err != nil || !details.Has(startupTopic) {
+	// Names, not Has: right after creation a topic can still report "leader not available".
+	if err != nil || !slices.Contains(details.Names(), startupTopic) {
 		t.Fatalf("topics = %v, err = %v; want %s created", details.Names(), err, startupTopic)
 	}
 	if err != nil || len(details[topic].Partitions) != kafka.DefaultPartitions {

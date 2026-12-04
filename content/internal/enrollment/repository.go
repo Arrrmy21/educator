@@ -9,6 +9,10 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"educator/pkg/events"
+	"educator/pkg/kafka"
+	"educator/pkg/outbox"
 )
 
 const pgUniqueViolation = "23505"
@@ -23,24 +27,30 @@ func NewRepository(db *pgxpool.Pool) *Repository {
 	return &Repository{db: db}
 }
 
-// Create enrolls userID in a published, active course.
+// Create enrolls userID in a published, active course and stores a user.enrolled event
+// in the outbox in the same transaction.
 //
-// FOR SHARE locks the course row for the statement, so a concurrent unpublish or delete
+// FOR SHARE locks the course row until commit, so a concurrent unpublish or delete
 // either finishes first (ErrCourseNotFound) or waits until the enrollment is in.
 func (r *Repository) Create(ctx context.Context, userID, courseID string) (Enrollment, error) {
 	uid, cid, err := parseIDs(userID, courseID)
 	if err != nil {
 		return Enrollment{}, err
 	}
-	e := Enrollment{UserID: userID, CourseID: courseID}
-	err = r.db.QueryRow(ctx, `
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return Enrollment{}, fmt.Errorf("insert enrollment: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var e Enrollment
+	err = tx.QueryRow(ctx, `
 		WITH c AS (
 			SELECT id FROM courses WHERE id = $2 AND status = 'published' AND deleted_at IS NULL FOR SHARE
 		)
 		INSERT INTO enrollments (user_id, course_id)
 		SELECT $1, c.id FROM c
-		RETURNING enrolled_at`,
-		uid, cid).Scan(&e.EnrolledAt)
+		RETURNING user_id, course_id, enrolled_at`,
+		uid, cid).Scan(&e.UserID, &e.CourseID, &e.EnrolledAt)
 	var pgErr *pgconn.PgError
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
@@ -48,6 +58,14 @@ func (r *Repository) Create(ctx context.Context, userID, courseID string) (Enrol
 	case errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation:
 		return Enrollment{}, ErrAlreadyEnrolled
 	case err != nil:
+		return Enrollment{}, fmt.Errorf("insert enrollment: %w", err)
+	}
+	// IDs as stored (canonical form), not as they appeared in the URL.
+	event := events.UserEnrolled{UserID: e.UserID, CourseID: e.CourseID, EnrolledAt: e.EnrolledAt}
+	if err := outbox.Add(ctx, tx, kafka.TopicUserEnrolled, e.UserID, event); err != nil {
+		return Enrollment{}, fmt.Errorf("insert enrollment: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return Enrollment{}, fmt.Errorf("insert enrollment: %w", err)
 	}
 	return e, nil

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 
 	"educator/content/internal/apierr"
 	"educator/content/internal/catalog"
+	"educator/content/internal/completion"
 	"educator/content/internal/config"
 	"educator/content/internal/course"
 	"educator/content/internal/enrollment"
@@ -25,12 +27,16 @@ import (
 	"educator/pkg/httpx"
 	"educator/pkg/kafka"
 	"educator/pkg/migrate"
+	"educator/pkg/outbox"
 )
 
 const (
 	startupPingTimeout = 5 * time.Second
 	readyCheckTimeout  = 2 * time.Second
 	topicRetryInterval = 5 * time.Second
+	relayInterval      = time.Second
+	relayBatch         = 100
+	consumerGroup      = "content"
 )
 
 func main() {
@@ -61,6 +67,11 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer kcl.Close()
+	consumer, err := kafka.NewConsumer(cfg.KafkaBrokers, consumerGroup, kafka.TopicLessonCompleted)
+	if err != nil {
+		return err
+	}
+	defer consumer.Close()
 
 	required := map[string]health.Checker{"postgres": db}
 	// Kafka carries only async events: per docs/architecture.md the synchronous API
@@ -69,16 +80,31 @@ func run(log *slog.Logger) error {
 	if err := pingAll(ctx, required); err != nil {
 		return err
 	}
-	// Cancelled before the deferred kcl.Close runs, also when run returns early.
-	topicsCtx, cancelTopics := context.WithCancel(ctx)
-	defer cancelTopics()
-	go kafka.EnsureTopicsUntilDone(topicsCtx, kcl, log, topicRetryInterval,
-		kafka.TopicUserEnrolled, kafka.TopicCoursePublished, kafka.TopicLessonDeleted, kafka.TopicCourseDeleted)
+	// Background workers are stopped and waited for before the deferred client Close
+	// calls run (defers run in reverse), also when run returns early. Not derived from
+	// the signal: on SIGTERM they keep running until the HTTP server has drained, so
+	// events from the last requests are still published.
+	bgCtx, cancelBg := context.WithCancel(context.WithoutCancel(ctx))
+	var bg sync.WaitGroup
+	defer func() { cancelBg(); bg.Wait() }()
+	bg.Go(func() {
+		kafka.EnsureTopicsUntilDone(bgCtx, kcl, log, topicRetryInterval,
+			kafka.TopicUserEnrolled, kafka.TopicCoursePublished, kafka.TopicLessonDeleted, kafka.TopicCourseDeleted)
+	})
 
 	if err := migrate.Up(ctx, cfg.DatabaseURL, migrations.FS); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
 	}
 	log.Info("database migrations applied")
+
+	// After migrations: both need their tables.
+	bg.Go(func() { outbox.NewRelay(db, kcl, log, relayInterval, relayBatch).Run(bgCtx) })
+	completions := completion.NewService(completion.NewRepository(db))
+	bg.Go(func() {
+		kafka.Consume(bgCtx, consumer, log, map[string]kafka.Handler{
+			kafka.TopicLessonCompleted: kafka.HandlerFor(completions.HandleLessonCompleted),
+		})
+	})
 
 	mux := http.NewServeMux()
 	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)

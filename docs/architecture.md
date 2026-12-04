@@ -187,7 +187,7 @@ Upload constraints: max file size 2 GB, accepted types: `video/mp4`, `image/jpeg
 | `lesson.deleted` | Content | Core | Core cleans up or soft-deletes orphaned progress records |
 | `course.deleted` | Content | Core | Core cleans up enrollments and progress for deleted course |
 
-Consumers must be idempotent (upsert by entity ID, not blind insert). Delivery guarantee: at-least-once. Poison messages go to a dead-letter topic.
+Consumers must be idempotent (upsert by entity ID, not blind insert). Delivery guarantee: at-least-once. Poison messages go to a dead-letter topic. Producers write events through a transactional outbox, so a change and its event commit together and events survive a Kafka outage ([ADR-0005](adr/0005-transactional-outbox.md)).
 
 **Course completion**: computed on read. Core Service derives course completion from lesson-level progress — when all lessons in a course are marked completed, the course is complete. No separate event needed.
 
