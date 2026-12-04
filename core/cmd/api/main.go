@@ -23,12 +23,14 @@ import (
 	"educator/core/migrations"
 	"educator/pkg/health"
 	"educator/pkg/httpx"
+	"educator/pkg/kafka"
 	"educator/pkg/migrate"
 )
 
 const (
 	startupPingTimeout = 5 * time.Second
 	readyCheckTimeout  = 2 * time.Second
+	topicRetryInterval = 5 * time.Second
 )
 
 func main() {
@@ -71,17 +73,30 @@ func run(log *slog.Logger) error {
 		}
 	}()
 
-	required := map[string]health.Checker{"postgres": db}
-	// Redis is a cache: per docs/architecture.md the service keeps running without it.
-	optional := map[string]health.Checker{
-		"redis": health.CheckerFunc(func(ctx context.Context) error { return rdb.Ping(ctx).Err() }),
+	kcl, err := kafka.NewClient(cfg.KafkaBrokers)
+	if err != nil {
+		return err
 	}
+	defer kcl.Close()
+
+	required := map[string]health.Checker{"postgres": db}
+	// Redis is a cache and Kafka carries only async events: per docs/architecture.md
+	// the service keeps running without either.
+	redisCheck := health.CheckerFunc(func(ctx context.Context) error { return rdb.Ping(ctx).Err() })
+	optional := map[string]health.Checker{"redis": redisCheck, "kafka": kcl}
 	if err := pingAll(ctx, required); err != nil {
 		return err
 	}
-	if err := pingAll(ctx, optional); err != nil {
+	// Kafka is left out: it usually starts after this service, and the topic loop
+	// below already logs while it is unreachable.
+	if err := pingAll(ctx, map[string]health.Checker{"redis": redisCheck}); err != nil {
 		log.Warn("starting without optional dependency", "error", err)
 	}
+
+	// Cancelled before the deferred kcl.Close runs, also when run returns early.
+	topicsCtx, cancelTopics := context.WithCancel(ctx)
+	defer cancelTopics()
+	go kafka.EnsureTopicsUntilDone(topicsCtx, kcl, log, topicRetryInterval, kafka.TopicLessonCompleted)
 
 	if err := migrate.Up(ctx, cfg.DatabaseURL, migrations.FS); err != nil {
 		return fmt.Errorf("run migrations: %w", err)

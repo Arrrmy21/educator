@@ -15,7 +15,7 @@
 | 009 | Lesson CRUD (admin) | Content / Go | 008 | done |
 | 010 | Course listing + detail (student) | Content / Go | 009 | done |
 | 011 | Enrollment | Content / Go | 010 | done |
-| 012 | Kafka infrastructure | Infra | 002 | todo |
+| 012 | Kafka infrastructure | Infra | 002 | done |
 | 013a | Cross-service events: enrollment + publish | Core + Content / Go | 011, 012 | todo |
 | 013b | Cross-service events: deletion + DLQ | Core + Content / Go | 013a | todo |
 | 014 | Enrollment verification in gateway | Gateway / Nginx | 011 | done |
@@ -178,10 +178,10 @@
 **Dependencies**: 002
 **Description**: Add Kafka (KRaft mode, no Zookeeper) to Docker Compose. Verify producer/consumer connectivity from Go.
 **Acceptance criteria**:
-- [ ] Kafka container runs in KRaft mode in Docker Compose
-- [ ] Go test program can produce and consume a message
-- [ ] Kafka health visible in service `/ready` endpoints (when connected)
-- [ ] Topics auto-created or created on startup
+- [x] Kafka container runs in KRaft mode in Docker Compose
+- [x] Go test program can produce and consume a message
+- [x] Kafka health visible in service `/ready` endpoints (when connected)
+- [x] Topics auto-created or created on startup
 
 ### Task 013a: Cross-service events — enrollment + publish
 **Service**: Core + Content / Go

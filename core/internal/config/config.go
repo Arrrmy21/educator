@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"educator/pkg/kafka"
 )
 
 // Config holds all settings the Core Service needs at startup.
@@ -14,6 +16,7 @@ type Config struct {
 	HTTPAddr            string
 	DatabaseURL         string
 	RedisAddr           string
+	KafkaBrokers        []string
 	ShutdownTimeout     time.Duration
 	JWTSecret           string
 	AccessTokenTTL      time.Duration
@@ -36,6 +39,7 @@ func Load(getenv func(string) string) (Config, error) {
 		HTTPAddr:            getenv("HTTP_ADDR"),
 		DatabaseURL:         getenv("DATABASE_URL"),
 		RedisAddr:           getenv("REDIS_ADDR"),
+		KafkaBrokers:        kafka.ParseBrokers(getenv("KAFKA_BROKERS")),
 		ShutdownTimeout:     defaultShutdownTimeout,
 		JWTSecret:           getenv("JWT_SECRET"),
 		AccessTokenTTL:      defaultAccessTokenTTL,
@@ -55,6 +59,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.JWTSecret == "" {
 		missing = append(missing, "JWT_SECRET")
+	}
+	if len(cfg.KafkaBrokers) == 0 {
+		missing = append(missing, "KAFKA_BROKERS")
 	}
 	if len(missing) > 0 {
 		return Config{}, fmt.Errorf("missing required environment variables: %s", strings.Join(missing, ", "))

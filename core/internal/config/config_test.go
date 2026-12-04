@@ -2,6 +2,7 @@ package config
 
 import (
 	"maps"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -11,9 +12,10 @@ const secret32 = "0123456789abcdef0123456789abcdef"
 
 func TestLoad(t *testing.T) {
 	required := map[string]string{
-		"DATABASE_URL": "postgres://u:p@db:5432/core_db",
-		"REDIS_ADDR":   "redis:6379",
-		"JWT_SECRET":   secret32,
+		"DATABASE_URL":  "postgres://u:p@db:5432/core_db",
+		"REDIS_ADDR":    "redis:6379",
+		"JWT_SECRET":    secret32,
+		"KAFKA_BROKERS": "kafka:9092",
 	}
 
 	tests := []struct {
@@ -29,6 +31,7 @@ func TestLoad(t *testing.T) {
 				HTTPAddr:            ":8081",
 				DatabaseURL:         "postgres://u:p@db:5432/core_db",
 				RedisAddr:           "redis:6379",
+				KafkaBrokers:        []string{"kafka:9092"},
 				ShutdownTimeout:     10 * time.Second,
 				JWTSecret:           secret32,
 				AccessTokenTTL:      15 * time.Minute,
@@ -40,6 +43,7 @@ func TestLoad(t *testing.T) {
 			name: "overrides",
 			env: merge(required, map[string]string{
 				"HTTP_ADDR":             ":9000",
+				"KAFKA_BROKERS":         "k1:9092,k2:9092",
 				"SHUTDOWN_TIMEOUT":      "3s",
 				"ACCESS_TOKEN_TTL":      "5m",
 				"REFRESH_TOKEN_TTL":     "24h",
@@ -49,6 +53,7 @@ func TestLoad(t *testing.T) {
 				HTTPAddr:            ":9000",
 				DatabaseURL:         "postgres://u:p@db:5432/core_db",
 				RedisAddr:           "redis:6379",
+				KafkaBrokers:        []string{"k1:9092", "k2:9092"},
 				ShutdownTimeout:     3 * time.Second,
 				JWTSecret:           secret32,
 				AccessTokenTTL:      5 * time.Minute,
@@ -69,11 +74,11 @@ func TestLoad(t *testing.T) {
 		{
 			name:    "all required missing",
 			env:     map[string]string{},
-			wantErr: "DATABASE_URL, REDIS_ADDR, JWT_SECRET",
+			wantErr: "DATABASE_URL, REDIS_ADDR, JWT_SECRET, KAFKA_BROKERS",
 		},
 		{
 			name:    "one required missing",
-			env:     map[string]string{"DATABASE_URL": "postgres://x", "JWT_SECRET": secret32},
+			env:     map[string]string{"DATABASE_URL": "postgres://x", "JWT_SECRET": secret32, "KAFKA_BROKERS": "kafka:9092"},
 			wantErr: "missing required environment variables: REDIS_ADDR",
 		},
 		{
@@ -110,7 +115,7 @@ func TestLoad(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load() unexpected error: %v", err)
 			}
-			if got != tt.want {
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("Load() = %+v, want %+v", got, tt.want)
 			}
 		})

@@ -1,12 +1,14 @@
 package config
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
 
 func TestLoad(t *testing.T) {
 	const dsn = "postgres://u:p@db:5432/content_db"
+	brokers := []string{"kafka:9092", "kafka2:9092"}
 
 	tests := []struct {
 		name    string
@@ -16,17 +18,18 @@ func TestLoad(t *testing.T) {
 	}{
 		{
 			name: "defaults applied",
-			env:  map[string]string{"DATABASE_URL": dsn},
-			want: Config{HTTPAddr: ":8082", DatabaseURL: dsn, ShutdownTimeout: 10 * time.Second},
+			env:  map[string]string{"DATABASE_URL": dsn, "KAFKA_BROKERS": "kafka:9092, kafka2:9092"},
+			want: Config{HTTPAddr: ":8082", DatabaseURL: dsn, KafkaBrokers: brokers, ShutdownTimeout: 10 * time.Second},
 		},
 		{
 			name: "overrides",
-			env:  map[string]string{"DATABASE_URL": dsn, "HTTP_ADDR": ":9000", "SHUTDOWN_TIMEOUT": "3s"},
-			want: Config{HTTPAddr: ":9000", DatabaseURL: dsn, ShutdownTimeout: 3 * time.Second},
+			env:  map[string]string{"DATABASE_URL": dsn, "KAFKA_BROKERS": "kafka:9092,kafka2:9092", "HTTP_ADDR": ":9000", "SHUTDOWN_TIMEOUT": "3s"},
+			want: Config{HTTPAddr: ":9000", DatabaseURL: dsn, KafkaBrokers: brokers, ShutdownTimeout: 3 * time.Second},
 		},
-		{name: "missing database URL", env: map[string]string{}, wantErr: "missing required environment variables: DATABASE_URL"},
-		{name: "invalid timeout", env: map[string]string{"DATABASE_URL": dsn, "SHUTDOWN_TIMEOUT": "soon"}, wantErr: `parse SHUTDOWN_TIMEOUT: time: invalid duration "soon"`},
-		{name: "non-positive timeout", env: map[string]string{"DATABASE_URL": dsn, "SHUTDOWN_TIMEOUT": "0s"}, wantErr: "SHUTDOWN_TIMEOUT must be positive"},
+		{name: "all required missing", env: map[string]string{}, wantErr: "missing required environment variables: DATABASE_URL, KAFKA_BROKERS"},
+		{name: "blank broker list", env: map[string]string{"DATABASE_URL": dsn, "KAFKA_BROKERS": " , "}, wantErr: "missing required environment variables: KAFKA_BROKERS"},
+		{name: "invalid timeout", env: map[string]string{"DATABASE_URL": dsn, "KAFKA_BROKERS": "kafka:9092", "SHUTDOWN_TIMEOUT": "soon"}, wantErr: `parse SHUTDOWN_TIMEOUT: time: invalid duration "soon"`},
+		{name: "non-positive timeout", env: map[string]string{"DATABASE_URL": dsn, "KAFKA_BROKERS": "kafka:9092", "SHUTDOWN_TIMEOUT": "0s"}, wantErr: "SHUTDOWN_TIMEOUT must be positive"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -40,7 +43,7 @@ func TestLoad(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load() unexpected error: %v", err)
 			}
-			if got != tt.want {
+			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("Load() = %+v, want %+v", got, tt.want)
 			}
 		})

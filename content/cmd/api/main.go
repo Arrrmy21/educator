@@ -23,12 +23,14 @@ import (
 	"educator/content/migrations"
 	"educator/pkg/health"
 	"educator/pkg/httpx"
+	"educator/pkg/kafka"
 	"educator/pkg/migrate"
 )
 
 const (
 	startupPingTimeout = 5 * time.Second
 	readyCheckTimeout  = 2 * time.Second
+	topicRetryInterval = 5 * time.Second
 )
 
 func main() {
@@ -54,10 +56,24 @@ func run(log *slog.Logger) error {
 	}
 	defer db.Close()
 
+	kcl, err := kafka.NewClient(cfg.KafkaBrokers)
+	if err != nil {
+		return err
+	}
+	defer kcl.Close()
+
 	required := map[string]health.Checker{"postgres": db}
+	// Kafka carries only async events: per docs/architecture.md the synchronous API
+	// keeps working while it is down, so it is optional (degraded, not unavailable).
+	optional := map[string]health.Checker{"kafka": kcl}
 	if err := pingAll(ctx, required); err != nil {
 		return err
 	}
+	// Cancelled before the deferred kcl.Close runs, also when run returns early.
+	topicsCtx, cancelTopics := context.WithCancel(ctx)
+	defer cancelTopics()
+	go kafka.EnsureTopicsUntilDone(topicsCtx, kcl, log, topicRetryInterval,
+		kafka.TopicUserEnrolled, kafka.TopicCoursePublished, kafka.TopicLessonDeleted, kafka.TopicCourseDeleted)
 
 	if err := migrate.Up(ctx, cfg.DatabaseURL, migrations.FS); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
@@ -65,7 +81,7 @@ func run(log *slog.Logger) error {
 	log.Info("database migrations applied")
 
 	mux := http.NewServeMux()
-	health.NewHandler(required, nil, readyCheckTimeout, log).Register(mux)
+	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)
 	resp := httpx.NewResponder(apierr.Map, log)
 	course.NewHandler(course.NewService(course.NewRepository(db)), resp).Register(mux)
 	lesson.NewHandler(lesson.NewService(lesson.NewRepository(db)), resp).Register(mux)

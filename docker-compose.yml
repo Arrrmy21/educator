@@ -22,6 +22,7 @@ services:
       HTTP_ADDR: ":8081"
       DATABASE_URL: postgres://${POSTGRES_USER:?set in .env}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/core_db?sslmode=disable
       REDIS_ADDR: redis:6379
+      KAFKA_BROKERS: kafka:9092
       JWT_SECRET: ${JWT_SECRET:?set in .env}
       REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE:-true}
     depends_on:
@@ -29,6 +30,9 @@ services:
         condition: service_completed_successfully
       redis:
         # Only ordering: core starts (degraded) even if redis never becomes healthy.
+        condition: service_started
+      kafka:
+        # Only ordering, as for redis: topics are created once Kafka answers.
         condition: service_started
     # Longer than the service's SHUTDOWN_TIMEOUT (10s) so SIGKILL never cuts a graceful shutdown short.
     stop_grace_period: 20s
@@ -41,9 +45,13 @@ services:
     environment:
       HTTP_ADDR: ":8082"
       DATABASE_URL: postgres://${POSTGRES_USER:?set in .env}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/content_db?sslmode=disable
+      KAFKA_BROKERS: kafka:9092
     depends_on:
       db-init:
         condition: service_completed_successfully
+      kafka:
+        # Only ordering: content starts (degraded) even if kafka never becomes healthy.
+        condition: service_started
     # Longer than the service's SHUTDOWN_TIMEOUT (10s) so SIGKILL never cuts a graceful shutdown short.
     stop_grace_period: 20s
     restart: unless-stopped
@@ -90,5 +98,38 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # Single-node Kafka in KRaft mode (broker and controller in one process, no ZooKeeper).
+  # Reachable only on the compose network. Topics are not auto-created: each service
+  # creates the topics it produces at startup (pkg/kafka.EnsureTopics).
+  kafka:
+    image: apache/kafka:4.4.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      # One broker: internal topics cannot have more than one replica.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    healthcheck:
+      # The check is a JVM too: a small heap, not the broker's, keeps it light.
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx64m /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
 volumes:
   pgdata:
+  kafkadata:

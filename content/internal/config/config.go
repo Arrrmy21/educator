@@ -4,13 +4,17 @@ package config
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+
+	"educator/pkg/kafka"
 )
 
 // Config holds all settings the Content Service needs at startup.
 type Config struct {
 	HTTPAddr        string
 	DatabaseURL     string
+	KafkaBrokers    []string
 	ShutdownTimeout time.Duration
 }
 
@@ -25,13 +29,21 @@ func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		HTTPAddr:        getenv("HTTP_ADDR"),
 		DatabaseURL:     getenv("DATABASE_URL"),
+		KafkaBrokers:    kafka.ParseBrokers(getenv("KAFKA_BROKERS")),
 		ShutdownTimeout: defaultShutdownTimeout,
 	}
 	if cfg.HTTPAddr == "" {
 		cfg.HTTPAddr = defaultHTTPAddr
 	}
+	var missing []string
 	if cfg.DatabaseURL == "" {
-		return Config{}, errors.New("missing required environment variables: DATABASE_URL")
+		missing = append(missing, "DATABASE_URL")
+	}
+	if len(cfg.KafkaBrokers) == 0 {
+		missing = append(missing, "KAFKA_BROKERS")
+	}
+	if len(missing) > 0 {
+		return Config{}, fmt.Errorf("missing required environment variables: %s", strings.Join(missing, ", "))
 	}
 	if raw := getenv("SHUTDOWN_TIMEOUT"); raw != "" {
 		d, err := time.ParseDuration(raw)
