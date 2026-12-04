@@ -1,12 +1,15 @@
-// Package auth registers users, checks credentials and issues access tokens.
+// Package auth registers users, checks credentials and manages sessions
+// (short-lived access JWTs plus single-use refresh tokens).
 package auth
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/mail"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
@@ -38,23 +41,54 @@ func (e *ValidationError) Error() string {
 type UserStore interface {
 	Create(ctx context.Context, email, passwordHash string, role user.Role) (user.User, error)
 	GetByEmail(ctx context.Context, email string) (user.User, error)
+	GetByID(ctx context.Context, id string) (user.User, error)
 }
 
-// Service implements registration and login.
+// RefreshStore keeps refresh tokens by hash. Errors wrap ErrStoreUnavailable when the
+// store is unreachable; Consume returns ErrInvalidRefreshToken for unknown tokens.
+type RefreshStore interface {
+	Save(ctx context.Context, tokenHash, userID string, ttl time.Duration) error
+	Peek(ctx context.Context, tokenHash string) (string, error)
+	Consume(ctx context.Context, tokenHash string) (string, error)
+	Revoke(ctx context.Context, tokenHash string) error
+}
+
+// Options tunes the Service.
+type Options struct {
+	RefreshTTL time.Duration
+	BcryptCost int
+}
+
+// Session is what a successful login or refresh hands to the client.
+// RefreshToken is empty when the refresh store is unavailable: the client
+// then keeps only the access token and has to log in again when it expires.
+type Session struct {
+	Access       AccessToken
+	RefreshToken string
+	RefreshTTL   time.Duration
+}
+
+// Service implements registration, login, token refresh and logout.
 type Service struct {
-	users      UserStore
-	tokens     *TokenIssuer
-	bcryptCost int
-	dummyHash  []byte
+	users     UserStore
+	tokens    *TokenIssuer
+	refresh   RefreshStore
+	opts      Options
+	dummyHash []byte
+	log       *slog.Logger
 }
 
-// NewService returns a Service hashing passwords with the given bcrypt cost.
-func NewService(users UserStore, tokens *TokenIssuer, bcryptCost int) (*Service, error) {
-	dummy, err := bcrypt.GenerateFromPassword([]byte(dummyHashPassword), bcryptCost)
+// NewService returns a Service.
+func NewService(users UserStore, tokens *TokenIssuer, refresh RefreshStore, opts Options, log *slog.Logger) (*Service, error) {
+	if opts.RefreshTTL <= 0 {
+		// A zero TTL would store tokens in Redis without expiry.
+		return nil, errors.New("refresh token TTL must be positive")
+	}
+	dummy, err := bcrypt.GenerateFromPassword([]byte(dummyHashPassword), opts.BcryptCost)
 	if err != nil {
 		return nil, fmt.Errorf("generate dummy hash: %w", err)
 	}
-	return &Service{users: users, tokens: tokens, bcryptCost: bcryptCost, dummyHash: dummy}, nil
+	return &Service{users: users, tokens: tokens, refresh: refresh, opts: opts, dummyHash: dummy, log: log}, nil
 }
 
 // Register creates a student account. The email is stored trimmed and lowercased.
@@ -64,7 +98,7 @@ func (s *Service) Register(ctx context.Context, email, password string) (user.Us
 		return user.User{}, err
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), s.bcryptCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), s.opts.BcryptCost)
 	if err != nil {
 		return user.User{}, fmt.Errorf("hash password: %w", err)
 	}
@@ -75,8 +109,8 @@ func (s *Service) Register(ctx context.Context, email, password string) (user.Us
 	return u, nil
 }
 
-// Login checks the credentials and issues an access token.
-func (s *Service) Login(ctx context.Context, email, password string) (AccessToken, error) {
+// Login checks the credentials and starts a session.
+func (s *Service) Login(ctx context.Context, email, password string) (Session, error) {
 	email = normalizeEmail(email)
 	fields := map[string]string{}
 	if email == "" {
@@ -86,31 +120,113 @@ func (s *Service) Login(ctx context.Context, email, password string) (AccessToke
 		fields["password"] = "is required"
 	}
 	if len(fields) > 0 {
-		return AccessToken{}, &ValidationError{Fields: fields}
+		return Session{}, &ValidationError{Fields: fields}
 	}
 	if len(password) > maxPasswordBytes {
 		// Registration never accepts such a password, so it cannot match.
-		return AccessToken{}, ErrInvalidCredentials
+		return Session{}, ErrInvalidCredentials
 	}
 
 	u, err := s.users.GetByEmail(ctx, email)
 	if errors.Is(err, user.ErrNotFound) {
 		// Spend the same bcrypt time as a real check so response timing does not reveal the email is unknown.
 		_ = bcrypt.CompareHashAndPassword(s.dummyHash, []byte(password))
-		return AccessToken{}, ErrInvalidCredentials
+		return Session{}, ErrInvalidCredentials
 	}
 	if err != nil {
-		return AccessToken{}, fmt.Errorf("find user: %w", err)
+		return Session{}, fmt.Errorf("find user: %w", err)
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(password)); err != nil {
 		if errors.Is(err, bcrypt.ErrMismatchedHashAndPassword) {
-			return AccessToken{}, ErrInvalidCredentials
+			return Session{}, ErrInvalidCredentials
 		}
-		return AccessToken{}, fmt.Errorf("compare password: %w", err)
+		return Session{}, fmt.Errorf("compare password: %w", err)
 	}
 
-	return s.tokens.Issue(u.ID, u.Role)
+	return s.startSession(ctx, u)
+}
+
+// Refresh exchanges a refresh token for a new session; each refresh token works once.
+//
+// The old token is consumed last: until the new one is saved, any failure leaves the
+// old token valid so the client can retry. The final atomic consume decides races:
+// a concurrent refresh that loses it deletes its own new token and gets
+// ErrInvalidRefreshToken.
+func (s *Service) Refresh(ctx context.Context, refreshToken string) (Session, error) {
+	if refreshToken == "" {
+		return Session{}, ErrInvalidRefreshToken
+	}
+	oldHash := hashRefreshToken(refreshToken)
+	userID, err := s.refresh.Peek(ctx, oldHash)
+	if err != nil {
+		return Session{}, err
+	}
+	// Re-read the user so role changes apply on the next refresh.
+	u, err := s.users.GetByID(ctx, userID)
+	if errors.Is(err, user.ErrNotFound) {
+		return Session{}, ErrInvalidRefreshToken
+	}
+	if err != nil {
+		return Session{}, fmt.Errorf("find user: %w", err)
+	}
+
+	access, err := s.tokens.Issue(u.ID, u.Role)
+	if err != nil {
+		return Session{}, err
+	}
+	token, newHash, err := newRefreshToken()
+	if err != nil {
+		return Session{}, err
+	}
+	// A client that disconnects now must not leave the rotation half done.
+	wctx := context.WithoutCancel(ctx)
+	if err := s.refresh.Save(wctx, newHash, u.ID, s.opts.RefreshTTL); err != nil {
+		return Session{}, err
+	}
+	if _, err := s.refresh.Consume(wctx, oldHash); err != nil {
+		if rerr := s.refresh.Revoke(wctx, newHash); rerr != nil {
+			s.log.WarnContext(ctx, "refresh: could not drop unused new token", "user_id", u.ID, "error", rerr)
+		}
+		return Session{}, err
+	}
+	return Session{Access: access, RefreshToken: token, RefreshTTL: s.opts.RefreshTTL}, nil
+}
+
+// Logout revokes the refresh token. It succeeds without a token and, when the store
+// is down, logs and succeeds anyway: the client still drops its cookie.
+func (s *Service) Logout(ctx context.Context, refreshToken string) error {
+	if refreshToken == "" {
+		return nil
+	}
+	err := s.refresh.Revoke(ctx, hashRefreshToken(refreshToken))
+	if errors.Is(err, ErrStoreUnavailable) {
+		s.log.WarnContext(ctx, "logout: refresh token not revoked, store unavailable", "error", err)
+		return nil
+	}
+	return err
+}
+
+// startSession issues a login session. Without the refresh store it degrades to an
+// access-only session rather than failing the login.
+func (s *Service) startSession(ctx context.Context, u user.User) (Session, error) {
+	access, err := s.tokens.Issue(u.ID, u.Role)
+	if err != nil {
+		return Session{}, err
+	}
+	token, hash, err := newRefreshToken()
+	if err != nil {
+		return Session{}, err
+	}
+	err = s.refresh.Save(ctx, hash, u.ID, s.opts.RefreshTTL)
+	if errors.Is(err, ErrStoreUnavailable) {
+		s.log.WarnContext(ctx, "session without refresh token, store unavailable", "user_id", u.ID, "error", err)
+		return Session{Access: access}, nil
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	return Session{Access: access, RefreshToken: token, RefreshTTL: s.opts.RefreshTTL}, nil
 }
 
 func normalizeEmail(email string) string {

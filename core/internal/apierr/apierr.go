@@ -21,6 +21,10 @@ func Map(err error) (*httpx.Problem, bool) {
 		return &httpx.Problem{Status: http.StatusConflict, Code: "email_taken", Message: "email is already registered"}, true
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		return &httpx.Problem{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "invalid email or password"}, true
+	case errors.Is(err, auth.ErrInvalidRefreshToken):
+		return &httpx.Problem{Status: http.StatusUnauthorized, Code: "invalid_refresh_token", Message: "refresh token is missing, expired or already used; log in again"}, true
+	case errors.Is(err, auth.ErrStoreUnavailable):
+		return &httpx.Problem{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "session service is temporarily unavailable, try again later"}, true
 	}
 	return nil, false
 }

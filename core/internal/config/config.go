@@ -4,24 +4,28 @@ package config
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // Config holds all settings the Core Service needs at startup.
 type Config struct {
-	HTTPAddr        string
-	DatabaseURL     string
-	RedisAddr       string
-	ShutdownTimeout time.Duration
-	JWTSecret       string
-	AccessTokenTTL  time.Duration
+	HTTPAddr            string
+	DatabaseURL         string
+	RedisAddr           string
+	ShutdownTimeout     time.Duration
+	JWTSecret           string
+	AccessTokenTTL      time.Duration
+	RefreshTokenTTL     time.Duration
+	RefreshCookieSecure bool
 }
 
 const (
 	defaultHTTPAddr        = ":8081"
 	defaultShutdownTimeout = 10 * time.Second
 	defaultAccessTokenTTL  = 15 * time.Minute
+	defaultRefreshTokenTTL = 7 * 24 * time.Hour
 	minJWTSecretBytes      = 32 // HS256 key should be at least as long as its 256-bit output
 )
 
@@ -29,12 +33,14 @@ const (
 // so tests can supply values without mutating the process environment.
 func Load(getenv func(string) string) (Config, error) {
 	cfg := Config{
-		HTTPAddr:        getenv("HTTP_ADDR"),
-		DatabaseURL:     getenv("DATABASE_URL"),
-		RedisAddr:       getenv("REDIS_ADDR"),
-		ShutdownTimeout: defaultShutdownTimeout,
-		JWTSecret:       getenv("JWT_SECRET"),
-		AccessTokenTTL:  defaultAccessTokenTTL,
+		HTTPAddr:            getenv("HTTP_ADDR"),
+		DatabaseURL:         getenv("DATABASE_URL"),
+		RedisAddr:           getenv("REDIS_ADDR"),
+		ShutdownTimeout:     defaultShutdownTimeout,
+		JWTSecret:           getenv("JWT_SECRET"),
+		AccessTokenTTL:      defaultAccessTokenTTL,
+		RefreshTokenTTL:     defaultRefreshTokenTTL,
+		RefreshCookieSecure: true,
 	}
 	if cfg.HTTPAddr == "" {
 		cfg.HTTPAddr = defaultHTTPAddr
@@ -63,6 +69,14 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.AccessTokenTTL, err = positiveDuration(getenv, "ACCESS_TOKEN_TTL", cfg.AccessTokenTTL); err != nil {
 		return Config{}, err
+	}
+	if cfg.RefreshTokenTTL, err = positiveDuration(getenv, "REFRESH_TOKEN_TTL", cfg.RefreshTokenTTL); err != nil {
+		return Config{}, err
+	}
+	if raw := getenv("REFRESH_COOKIE_SECURE"); raw != "" {
+		if cfg.RefreshCookieSecure, err = strconv.ParseBool(raw); err != nil {
+			return Config{}, fmt.Errorf("parse REFRESH_COOKIE_SECURE: %w", err)
+		}
 	}
 
 	return cfg, nil

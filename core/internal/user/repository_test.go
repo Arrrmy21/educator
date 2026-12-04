@@ -57,6 +57,24 @@ func TestRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("get by id", func(t *testing.T) {
+		got, err := repo.GetByID(ctx, created.ID)
+		if err != nil {
+			t.Fatalf("GetByID: %v", err)
+		}
+		if got.ID != created.ID || got.Email != created.Email || got.Role != created.Role {
+			t.Errorf("GetByID = %+v, want %+v", got, created)
+		}
+	})
+
+	t.Run("get by id not found", func(t *testing.T) {
+		for _, id := range []string{"00000000-0000-0000-0000-000000000000", "not-a-uuid"} {
+			if _, err := repo.GetByID(ctx, id); !errors.Is(err, user.ErrNotFound) {
+				t.Errorf("GetByID(%q) err = %v, want ErrNotFound", id, err)
+			}
+		}
+	})
+
 	t.Run("admin role stored", func(t *testing.T) {
 		u, err := repo.Create(ctx, "root@example.com", "hash-3", user.RoleAdmin)
 		if err != nil {

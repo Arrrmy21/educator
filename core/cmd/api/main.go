@@ -54,7 +54,17 @@ func run(log *slog.Logger) error {
 	}
 	defer db.Close()
 
-	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr})
+	// Short timeouts, one dial attempt, one command retry: Redis is optional, so when it
+	// is down requests should fall back quickly. The client defaults (5 dial attempts
+	// per connection) made each request wait over 5s with Redis stopped.
+	rdb := redis.NewClient(&redis.Options{
+		Addr:          cfg.RedisAddr,
+		DialTimeout:   time.Second,
+		DialerRetries: 1,
+		ReadTimeout:   time.Second,
+		WriteTimeout:  time.Second,
+		MaxRetries:    1,
+	})
 	defer func() {
 		if err := rdb.Close(); err != nil {
 			log.Warn("close redis client", "error", err)
@@ -81,7 +91,9 @@ func run(log *slog.Logger) error {
 	authSvc, err := auth.NewService(
 		user.NewRepository(db),
 		auth.NewTokenIssuer([]byte(cfg.JWTSecret), cfg.AccessTokenTTL),
-		bcrypt.DefaultCost,
+		auth.NewRedisRefreshStore(rdb),
+		auth.Options{RefreshTTL: cfg.RefreshTokenTTL, BcryptCost: bcrypt.DefaultCost},
+		log,
 	)
 	if err != nil {
 		return fmt.Errorf("init auth service: %w", err)
@@ -90,7 +102,7 @@ func run(log *slog.Logger) error {
 
 	mux := http.NewServeMux()
 	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)
-	auth.NewHandler(authSvc, resp).Register(mux)
+	auth.NewHandler(authSvc, resp, cfg.RefreshCookieSecure).Register(mux)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

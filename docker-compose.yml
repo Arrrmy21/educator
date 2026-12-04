@@ -18,6 +18,7 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:?set in .env}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/core_db?sslmode=disable
       REDIS_ADDR: redis:6379
       JWT_SECRET: ${JWT_SECRET:?set in .env}
+      REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE:-true}
     depends_on:
       postgres:
         condition: service_healthy

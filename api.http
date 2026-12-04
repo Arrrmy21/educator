@@ -32,7 +32,7 @@ Content-Type: application/json
 
 {"email": "bob@example.com", "password": "correct horse", "role": "admin"}
 
-### Login — 200, saves the token for later requests
+### Login — 200, saves the access token; the refresh_token cookie is kept by the client's cookie jar
 POST {{host}}/auth/login
 Content-Type: application/json
 
@@ -51,3 +51,14 @@ POST {{host}}/auth/login
 Content-Type: application/json
 
 {"email": "nobody@example.com", "password": "correct horse"}
+
+### Refresh — 200 with a new access token; the cookie is rotated (run Login first)
+POST {{host}}/auth/refresh
+
+> {% client.global.set("access_token", response.body.access_token); %}
+
+### Logout — 204, revokes the refresh token and clears the cookie
+POST {{host}}/auth/logout
+
+### Refresh after logout — 401 invalid_refresh_token
+POST {{host}}/auth/refresh

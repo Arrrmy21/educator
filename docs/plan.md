@@ -8,7 +8,7 @@
 | 002 | Walking skeleton | Core / Go | 001 | done |
 | 003 | Database migrations setup | Core / Go | 002 | done |
 | 004 | User registration + login + JWT | Core / Go | 003 | done |
-| 005 | Refresh tokens + token lifecycle | Core / Go | 004 | todo |
+| 005 | Refresh tokens + token lifecycle | Core / Go | 004 | done |
 | 006 | JWT validation + claims injection | Gateway / Nginx | 005 | todo |
 | 007 | Content Service scaffolding | Content / Go | 002 | todo |
 | 008 | Course CRUD (admin) | Content / Go | 006, 007 | todo |
@@ -92,12 +92,12 @@
 **Dependencies**: 004
 **Description**: Add refresh tokens to the auth flow. Refresh tokens are stored in Redis, single-use, rotated on each refresh, and travel only in an httpOnly cookie ([ADR-0004](adr/0004-web-frontend.md)).
 **Acceptance criteria**:
-- [ ] `POST /auth/login` returns the access token (15 min) in the body and sets the refresh token (7 day) as a cookie: `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`
-- [ ] `POST /auth/refresh` reads the refresh-token cookie, returns a new access token in the body and sets a new refresh-token cookie
-- [ ] Used refresh tokens are invalidated (single-use)
-- [ ] Missing, expired or reused refresh tokens return 401
-- [ ] `POST /auth/logout` revokes the refresh token and clears the cookie
-- [ ] Refresh tokens stored in Redis
+- [x] `POST /auth/login` returns the access token (15 min) in the body and sets the refresh token (7 day) as a cookie: `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`
+- [x] `POST /auth/refresh` reads the refresh-token cookie, returns a new access token in the body and sets a new refresh-token cookie
+- [x] Used refresh tokens are invalidated (single-use)
+- [x] Missing, expired or reused refresh tokens return 401
+- [x] `POST /auth/logout` revokes the refresh token and clears the cookie
+- [x] Refresh tokens stored in Redis
 
 ### Task 006: JWT validation + claims injection
 **Service**: Gateway / Nginx

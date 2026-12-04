@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	pgUniqueViolation = "23505"
-	emailUniqueIndex  = "users_email_lower_key"
+	pgUniqueViolation           = "23505"
+	pgInvalidTextRepresentation = "22P02" // e.g. a malformed UUID
+	emailUniqueIndex            = "users_email_lower_key"
 )
 
 // Repository stores users in PostgreSQL (core_db).
@@ -53,6 +54,20 @@ func (r *Repository) GetByEmail(ctx context.Context, email string) (User, error)
 	}
 	if err != nil {
 		return User{}, fmt.Errorf("select user by email: %w", err)
+	}
+	return u, nil
+}
+
+// GetByID finds a user by ID. It returns ErrNotFound if there is none or the ID is not a UUID.
+func (r *Repository) GetByID(ctx context.Context, id string) (User, error) {
+	row := r.db.QueryRow(ctx, `SELECT `+userColumns+` FROM users WHERE id = $1`, id)
+	u, err := scanUser(row)
+	var pgErr *pgconn.PgError
+	if errors.Is(err, pgx.ErrNoRows) || (errors.As(err, &pgErr) && pgErr.Code == pgInvalidTextRepresentation) {
+		return User{}, ErrNotFound
+	}
+	if err != nil {
+		return User{}, fmt.Errorf("select user by id: %w", err)
 	}
 	return u, nil
 }

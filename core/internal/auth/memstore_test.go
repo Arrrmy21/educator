@@ -18,6 +18,8 @@ type MemStore struct {
 	nextID int
 	// Err, when set, is returned by every call to simulate a storage failure.
 	Err error
+	// GetByIDErr, when set, is returned by GetByID only.
+	GetByIDErr error
 }
 
 func NewMemStore() *MemStore {
@@ -44,6 +46,108 @@ func (m *MemStore) Create(_ context.Context, email, passwordHash string, role us
 	}
 	m.users[key] = u
 	return u, nil
+}
+
+func (m *MemStore) GetByID(_ context.Context, id string) (user.User, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Err != nil {
+		return user.User{}, m.Err
+	}
+	if m.GetByIDErr != nil {
+		return user.User{}, m.GetByIDErr
+	}
+	for _, u := range m.users {
+		if u.ID == id {
+			return u, nil
+		}
+	}
+	return user.User{}, user.ErrNotFound
+}
+
+// SetRole changes a stored user's role, as an admin promotion would.
+func (m *MemStore) SetRole(email string, role user.Role) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u := m.users[strings.ToLower(email)]
+	u.Role = role
+	m.users[strings.ToLower(email)] = u
+}
+
+// Delete removes a stored user.
+func (m *MemStore) Delete(email string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.users, strings.ToLower(email))
+}
+
+// MemRefreshStore is an in-memory RefreshStore for tests. Expiry is not simulated;
+// the Redis integration test covers it.
+type MemRefreshStore struct {
+	mu     sync.Mutex
+	tokens map[string]string
+	// Down, when true, makes every call fail with ErrStoreUnavailable.
+	Down bool
+	// FailSave, when true, makes only Save fail, to simulate a failure halfway through a refresh.
+	FailSave bool
+}
+
+func NewMemRefreshStore() *MemRefreshStore {
+	return &MemRefreshStore{tokens: map[string]string{}}
+}
+
+func (m *MemRefreshStore) Save(_ context.Context, tokenHash, userID string, _ time.Duration) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Down || m.FailSave {
+		return fmt.Errorf("%w: test store down", ErrStoreUnavailable)
+	}
+	m.tokens[tokenHash] = userID
+	return nil
+}
+
+func (m *MemRefreshStore) Peek(_ context.Context, tokenHash string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Down {
+		return "", fmt.Errorf("%w: test store down", ErrStoreUnavailable)
+	}
+	userID, ok := m.tokens[tokenHash]
+	if !ok {
+		return "", ErrInvalidRefreshToken
+	}
+	return userID, nil
+}
+
+func (m *MemRefreshStore) Consume(_ context.Context, tokenHash string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Down {
+		return "", fmt.Errorf("%w: test store down", ErrStoreUnavailable)
+	}
+	userID, ok := m.tokens[tokenHash]
+	if !ok {
+		return "", ErrInvalidRefreshToken
+	}
+	delete(m.tokens, tokenHash)
+	return userID, nil
+}
+
+func (m *MemRefreshStore) Revoke(_ context.Context, tokenHash string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Down {
+		return fmt.Errorf("%w: test store down", ErrStoreUnavailable)
+	}
+	delete(m.tokens, tokenHash)
+	return nil
+}
+
+// Len reports how many refresh tokens are stored.
+func (m *MemRefreshStore) Len() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.tokens)
 }
 
 func (m *MemStore) GetByEmail(_ context.Context, email string) (user.User, error) {

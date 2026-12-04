@@ -3,8 +3,12 @@ package auth
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
 	"maps"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,7 +19,14 @@ import (
 
 func newTestService(t *testing.T, store UserStore) *Service {
 	t.Helper()
-	svc, err := NewService(store, NewTokenIssuer(testSecret, 15*time.Minute), bcrypt.MinCost)
+	return newTestServiceWith(t, store, NewMemRefreshStore())
+}
+
+func newTestServiceWith(t *testing.T, store UserStore, refresh RefreshStore) *Service {
+	t.Helper()
+	svc, err := NewService(store, NewTokenIssuer(testSecret, 15*time.Minute), refresh,
+		Options{RefreshTTL: 7 * 24 * time.Hour, BcryptCost: bcrypt.MinCost},
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +131,7 @@ func TestLogin(t *testing.T) {
 			store.Err = tt.storeErr
 			defer func() { store.Err = nil }()
 
-			tok, err := svc.Login(ctx, tt.email, tt.password)
+			sess, err := svc.Login(ctx, tt.email, tt.password)
 			switch {
 			case tt.wantFields != nil:
 				var ve *ValidationError
@@ -137,13 +148,219 @@ func TestLogin(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 
-			claims, err := svc.tokens.Parse(tok.Token)
+			claims, err := svc.tokens.Parse(sess.Access.Token)
 			if err != nil {
 				t.Fatalf("issued token does not parse: %v", err)
 			}
 			if claims.Subject != registered.ID || claims.Role != user.RoleStudent {
 				t.Errorf("claims = sub %q role %q, want %q student", claims.Subject, claims.Role, registered.ID)
 			}
+			if sess.RefreshToken == "" || sess.RefreshTTL != 7*24*time.Hour {
+				t.Errorf("refresh token = %q, ttl = %v; want a token valid for 7 days", sess.RefreshToken, sess.RefreshTTL)
+			}
 		})
 	}
+}
+
+type refreshFixture struct {
+	svc     *Service
+	users   *MemStore
+	refresh *MemRefreshStore
+	login   Session
+	userID  string
+}
+
+func newRefreshFixture(t *testing.T) refreshFixture {
+	t.Helper()
+	users, refresh := NewMemStore(), NewMemRefreshStore()
+	svc := newTestServiceWith(t, users, refresh)
+	ctx := context.Background()
+	u, err := svc.Register(ctx, "alice@example.com", "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := svc.Login(ctx, "alice@example.com", "correct horse")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return refreshFixture{svc: svc, users: users, refresh: refresh, login: sess, userID: u.ID}
+}
+
+func TestRefresh(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("rotates and is single-use", func(t *testing.T) {
+		f := newRefreshFixture(t)
+		next, err := f.svc.Refresh(ctx, f.login.RefreshToken)
+		if err != nil {
+			t.Fatalf("Refresh: %v", err)
+		}
+		if next.RefreshToken == "" || next.RefreshToken == f.login.RefreshToken {
+			t.Errorf("refresh token not rotated: %q", next.RefreshToken)
+		}
+		claims, err := f.svc.tokens.Parse(next.Access.Token)
+		if err != nil || claims.Subject != f.userID {
+			t.Fatalf("new access token: claims %+v, err %v", claims, err)
+		}
+		if _, err := f.svc.Refresh(ctx, f.login.RefreshToken); !errors.Is(err, ErrInvalidRefreshToken) {
+			t.Errorf("reusing old token: err = %v, want ErrInvalidRefreshToken", err)
+		}
+		if _, err := f.svc.Refresh(ctx, next.RefreshToken); err != nil {
+			t.Errorf("rotated token must work once: %v", err)
+		}
+	})
+
+	t.Run("picks up role changes", func(t *testing.T) {
+		f := newRefreshFixture(t)
+		f.users.SetRole("alice@example.com", user.RoleAdmin)
+		next, err := f.svc.Refresh(ctx, f.login.RefreshToken)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if claims, _ := f.svc.tokens.Parse(next.Access.Token); claims == nil || claims.Role != user.RoleAdmin {
+			t.Errorf("claims = %+v, want role admin", claims)
+		}
+	})
+
+	t.Run("invalid tokens", func(t *testing.T) {
+		f := newRefreshFixture(t)
+		for _, tok := range []string{"", "unknown-token"} {
+			if _, err := f.svc.Refresh(ctx, tok); !errors.Is(err, ErrInvalidRefreshToken) {
+				t.Errorf("Refresh(%q) err = %v, want ErrInvalidRefreshToken", tok, err)
+			}
+		}
+	})
+
+	t.Run("deleted user", func(t *testing.T) {
+		f := newRefreshFixture(t)
+		f.users.Delete("alice@example.com")
+		if _, err := f.svc.Refresh(ctx, f.login.RefreshToken); !errors.Is(err, ErrInvalidRefreshToken) {
+			t.Errorf("err = %v, want ErrInvalidRefreshToken", err)
+		}
+	})
+
+	t.Run("user lookup failure keeps the old token valid", func(t *testing.T) {
+		f := newRefreshFixture(t)
+		f.users.GetByIDErr = errors.New("pool timeout")
+		if _, err := f.svc.Refresh(ctx, f.login.RefreshToken); err == nil {
+			t.Fatal("want error when the user lookup fails")
+		}
+		f.users.GetByIDErr = nil
+		if _, err := f.svc.Refresh(ctx, f.login.RefreshToken); err != nil {
+			t.Errorf("old token must survive a failed refresh: %v", err)
+		}
+	})
+
+	t.Run("save failure returns unavailable and keeps the old token valid", func(t *testing.T) {
+		f := newRefreshFixture(t)
+		f.refresh.FailSave = true
+		sess, err := f.svc.Refresh(ctx, f.login.RefreshToken)
+		if !errors.Is(err, ErrStoreUnavailable) {
+			t.Fatalf("Refresh = %+v, %v; want ErrStoreUnavailable, not an access-only session", sess, err)
+		}
+		f.refresh.FailSave = false
+		if _, err := f.svc.Refresh(ctx, f.login.RefreshToken); err != nil {
+			t.Errorf("old token must survive a failed refresh: %v", err)
+		}
+	})
+
+	t.Run("concurrent refreshes: one wins, no orphaned tokens", func(t *testing.T) {
+		f := newRefreshFixture(t)
+		var wins, losses atomic.Int32
+		var wg sync.WaitGroup
+		for range 10 {
+			wg.Go(func() {
+				_, err := f.svc.Refresh(ctx, f.login.RefreshToken)
+				switch {
+				case err == nil:
+					wins.Add(1)
+				case errors.Is(err, ErrInvalidRefreshToken):
+					losses.Add(1)
+				default:
+					t.Errorf("unexpected error: %v", err)
+				}
+			})
+		}
+		wg.Wait()
+		if wins.Load() != 1 || losses.Load() != 9 {
+			t.Errorf("wins = %d, losses = %d; want 1 and 9", wins.Load(), losses.Load())
+		}
+		if n := f.refresh.Len(); n != 1 {
+			t.Errorf("%d tokens stored, want exactly the winner's new token", n)
+		}
+	})
+
+	t.Run("store down", func(t *testing.T) {
+		f := newRefreshFixture(t)
+		f.refresh.Down = true
+		if _, err := f.svc.Refresh(ctx, f.login.RefreshToken); !errors.Is(err, ErrStoreUnavailable) {
+			t.Errorf("err = %v, want ErrStoreUnavailable", err)
+		}
+		f.refresh.Down = false
+		if _, err := f.svc.Refresh(ctx, f.login.RefreshToken); err != nil {
+			t.Errorf("token must survive a store outage: %v", err)
+		}
+	})
+}
+
+func TestNewServiceRejectsNonPositiveRefreshTTL(t *testing.T) {
+	for _, ttl := range []time.Duration{0, -time.Second} {
+		_, err := NewService(NewMemStore(), NewTokenIssuer(testSecret, time.Minute), NewMemRefreshStore(),
+			Options{RefreshTTL: ttl, BcryptCost: bcrypt.MinCost}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		if err == nil {
+			t.Errorf("NewService with RefreshTTL %v: want error", ttl)
+		}
+	}
+}
+
+func TestLoginWithStoreDown(t *testing.T) {
+	users, refresh := NewMemStore(), NewMemRefreshStore()
+	svc := newTestServiceWith(t, users, refresh)
+	ctx := context.Background()
+	if _, err := svc.Register(ctx, "alice@example.com", "correct horse"); err != nil {
+		t.Fatal(err)
+	}
+	refresh.Down = true
+
+	sess, err := svc.Login(ctx, "alice@example.com", "correct horse")
+	if err != nil {
+		t.Fatalf("login must still work without the refresh store: %v", err)
+	}
+	if sess.Access.Token == "" || sess.RefreshToken != "" {
+		t.Errorf("session = access %q, refresh %q; want access only", sess.Access.Token, sess.RefreshToken)
+	}
+}
+
+func TestLogout(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("revokes the token", func(t *testing.T) {
+		f := newRefreshFixture(t)
+		if err := f.svc.Logout(ctx, f.login.RefreshToken); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.svc.Refresh(ctx, f.login.RefreshToken); !errors.Is(err, ErrInvalidRefreshToken) {
+			t.Errorf("refresh after logout: err = %v, want ErrInvalidRefreshToken", err)
+		}
+		if n := f.refresh.Len(); n != 0 {
+			t.Errorf("%d tokens left in store, want 0", n)
+		}
+	})
+
+	t.Run("idempotent and works without a token", func(t *testing.T) {
+		f := newRefreshFixture(t)
+		for _, tok := range []string{f.login.RefreshToken, f.login.RefreshToken, "", "unknown"} {
+			if err := f.svc.Logout(ctx, tok); err != nil {
+				t.Errorf("Logout(%q): %v", tok, err)
+			}
+		}
+	})
+
+	t.Run("store down still succeeds", func(t *testing.T) {
+		f := newRefreshFixture(t)
+		f.refresh.Down = true
+		if err := f.svc.Logout(ctx, f.login.RefreshToken); err != nil {
+			t.Errorf("err = %v, want nil", err)
+		}
+	})
 }
