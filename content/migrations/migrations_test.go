@@ -16,6 +16,7 @@ import (
 const (
 	pgCheckViolation      = "23514"
 	pgForeignKeyViolation = "23503"
+	pgUniqueViolation     = "23505"
 )
 
 func TestCoursesMigration(t *testing.T) {
@@ -87,6 +88,33 @@ func TestCoursesMigration(t *testing.T) {
 			{"negative position", `INSERT INTO lessons (course_id, title, sort_order) VALUES ('` + courseID + `', 'x', -1)`, pgCheckViolation},
 			{"unknown status", `INSERT INTO lessons (course_id, title, sort_order, status) VALUES ('` + courseID + `', 'x', 0, 'archived')`, pgCheckViolation},
 			{"hard-deleting a course with lessons", `DELETE FROM courses WHERE id = '` + courseID + `'`, pgForeignKeyViolation},
+		}
+		for _, r := range rejected {
+			_, err := pool.Exec(ctx, r.sql)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != r.code {
+				t.Errorf("%s: err = %v, want SQLSTATE %s", r.name, err, r.code)
+			}
+		}
+	})
+
+	t.Run("enrollments", func(t *testing.T) {
+		var courseID string
+		if err := pool.QueryRow(ctx, `INSERT INTO courses (title) VALUES ('Go') RETURNING id`).Scan(&courseID); err != nil {
+			t.Fatal(err)
+		}
+		const userID = "11111111-1111-1111-1111-111111111111"
+		var enrolledAt *string
+		err := pool.QueryRow(ctx,
+			`INSERT INTO enrollments (user_id, course_id) VALUES ($1, $2) RETURNING enrolled_at::text`,
+			userID, courseID).Scan(&enrolledAt)
+		if err != nil || enrolledAt == nil {
+			t.Fatalf("insert: enrolled_at = %v, err = %v; want a default timestamp", enrolledAt, err)
+		}
+
+		rejected := []struct{ name, sql, code string }{
+			{"duplicate", `INSERT INTO enrollments (user_id, course_id) VALUES ('` + userID + `', '` + courseID + `')`, pgUniqueViolation},
+			{"unknown course", `INSERT INTO enrollments (user_id, course_id) VALUES ('` + userID + `', '00000000-0000-0000-0000-000000000000')`, pgForeignKeyViolation},
 		}
 		for _, r := range rejected {
 			_, err := pool.Exec(ctx, r.sql)

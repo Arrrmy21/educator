@@ -8,6 +8,7 @@ import (
 
 	"educator/content/internal/catalog"
 	"educator/content/internal/course"
+	"educator/content/internal/enrollment"
 	"educator/content/internal/lesson"
 	"educator/pkg/httpx"
 	"educator/pkg/validation"
@@ -21,8 +22,13 @@ func Map(err error) (*httpx.Problem, bool) {
 		return &httpx.Problem{Status: http.StatusBadRequest, Code: "validation_failed", Message: "request validation failed", Fields: ve.Fields}, true
 	case errors.Is(err, catalog.ErrInvalidCursor):
 		return &httpx.Problem{Status: http.StatusBadRequest, Code: "validation_failed", Message: "request validation failed", Fields: map[string]string{"cursor": "is invalid"}}, true
-	case errors.Is(err, course.ErrNotFound), errors.Is(err, lesson.ErrCourseNotFound), errors.Is(err, catalog.ErrNotFound):
+	case errors.Is(err, course.ErrNotFound), errors.Is(err, lesson.ErrCourseNotFound), errors.Is(err, catalog.ErrNotFound),
+		errors.Is(err, enrollment.ErrCourseNotFound):
 		return &httpx.Problem{Status: http.StatusNotFound, Code: "course_not_found", Message: "course not found"}, true
+	case errors.Is(err, enrollment.ErrAlreadyEnrolled):
+		return &httpx.Problem{Status: http.StatusConflict, Code: "already_enrolled", Message: "already enrolled in this course"}, true
+	case errors.Is(err, enrollment.ErrInvalidUser):
+		return &httpx.Problem{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "missing or invalid user identity"}, true
 	case errors.Is(err, lesson.ErrNotFound):
 		return &httpx.Problem{Status: http.StatusNotFound, Code: "lesson_not_found", Message: "lesson not found"}, true
 	}

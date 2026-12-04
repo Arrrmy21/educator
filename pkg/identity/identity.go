@@ -36,8 +36,11 @@ func fromRequest(r *http.Request) (Identity, bool) {
 var (
 	errUnauthenticated = &httpx.Problem{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "missing or invalid access token"}
 	errForbidden       = &httpx.Problem{Status: http.StatusForbidden, Code: "forbidden", Message: "this action requires the admin role"}
-	errNotEnrolled     = &httpx.Problem{Status: http.StatusForbidden, Code: "not_enrolled", Message: "this content requires enrollment in the course"}
 )
+
+// ErrNotEnrolled is the 403 for enrolled-only content, shared with the internal
+// enrollment check so both report the condition the same way.
+var ErrNotEnrolled = &httpx.Problem{Status: http.StatusForbidden, Code: "not_enrolled", Message: "this content requires enrollment in the course"}
 
 // RequireUser rejects requests without a user (401) and stores the identity in the
 // request context. Without the gateway's check this only happens on misrouted requests.
@@ -69,7 +72,7 @@ func RequireAdmin(resp httpx.Responder, next http.HandlerFunc) http.HandlerFunc 
 func RequireEnrollment(resp httpx.Responder, next http.HandlerFunc) http.HandlerFunc {
 	return RequireUser(resp, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Enrollment-Verified") != "true" {
-			resp.Error(w, r, errNotEnrolled)
+			resp.Error(w, r, ErrNotEnrolled)
 			return
 		}
 		next(w, r)

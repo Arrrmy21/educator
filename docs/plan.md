@@ -14,7 +14,7 @@
 | 008 | Course CRUD (admin) | Content / Go | 006, 007 | done |
 | 009 | Lesson CRUD (admin) | Content / Go | 008 | done |
 | 010 | Course listing + detail (student) | Content / Go | 009 | done |
-| 011 | Enrollment | Content / Go | 010 | todo |
+| 011 | Enrollment | Content / Go | 010 | done |
 | 012 | Kafka infrastructure | Infra | 002 | todo |
 | 013a | Cross-service events: enrollment + publish | Core + Content / Go | 011, 012 | todo |
 | 013b | Cross-service events: deletion + DLQ | Core + Content / Go | 013a | todo |
@@ -166,12 +166,12 @@
 **Dependencies**: 010
 **Description**: Students can enroll in courses. Enrollment stored in content_db. Content Service exposes an internal enrollment check endpoint for the gateway.
 **Acceptance criteria**:
-- [ ] `POST /courses/:id/enroll` enrolls the current user
-- [ ] `GET /courses/:id/enrollment` returns enrollment status
-- [ ] Duplicate enrollment returns 409
-- [ ] Migration creates `enrollments` table (id, user_id, course_id, enrolled_at)
-- [ ] User ID read from `X-User-ID` header (injected by gateway)
-- [ ] Internal endpoint `GET /internal/enrollment-check?user_id=X&course_id=Y` for gateway subrequests
+- [x] `POST /courses/:id/enroll` enrolls the current user
+- [x] `GET /courses/:id/enrollment` returns enrollment status
+- [x] Duplicate enrollment returns 409
+- [x] Migration creates `enrollments` table (id, user_id, course_id, enrolled_at)
+- [x] User ID read from `X-User-ID` header (injected by gateway)
+- [x] Internal endpoint `GET /internal/enrollment-check?user_id=X&course_id=Y` for gateway subrequests
 
 ### Task 012: Kafka infrastructure
 **Service**: Infra

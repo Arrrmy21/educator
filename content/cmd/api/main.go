@@ -18,6 +18,7 @@ import (
 	"educator/content/internal/catalog"
 	"educator/content/internal/config"
 	"educator/content/internal/course"
+	"educator/content/internal/enrollment"
 	"educator/content/internal/lesson"
 	"educator/content/migrations"
 	"educator/pkg/health"
@@ -69,6 +70,7 @@ func run(log *slog.Logger) error {
 	course.NewHandler(course.NewService(course.NewRepository(db)), resp).Register(mux)
 	lesson.NewHandler(lesson.NewService(lesson.NewRepository(db)), resp).Register(mux)
 	catalog.NewHandler(catalog.NewService(catalog.NewRepository(db)), resp).Register(mux)
+	enrollment.NewHandler(enrollment.NewService(enrollment.NewRepository(db)), resp).Register(mux)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

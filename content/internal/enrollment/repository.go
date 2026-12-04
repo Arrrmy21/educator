@@ -1,0 +1,112 @@
+package enrollment
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const pgUniqueViolation = "23505"
+
+// Repository stores enrollments in PostgreSQL (content_db).
+type Repository struct {
+	db *pgxpool.Pool
+}
+
+// NewRepository returns a Repository backed by db.
+func NewRepository(db *pgxpool.Pool) *Repository {
+	return &Repository{db: db}
+}
+
+// Create enrolls userID in a published, active course.
+//
+// FOR SHARE locks the course row for the statement, so a concurrent unpublish or delete
+// either finishes first (ErrCourseNotFound) or waits until the enrollment is in.
+func (r *Repository) Create(ctx context.Context, userID, courseID string) (Enrollment, error) {
+	uid, cid, err := parseIDs(userID, courseID)
+	if err != nil {
+		return Enrollment{}, err
+	}
+	e := Enrollment{UserID: userID, CourseID: courseID}
+	err = r.db.QueryRow(ctx, `
+		WITH c AS (
+			SELECT id FROM courses WHERE id = $2 AND status = 'published' AND deleted_at IS NULL FOR SHARE
+		)
+		INSERT INTO enrollments (user_id, course_id)
+		SELECT $1, c.id FROM c
+		RETURNING enrolled_at`,
+		uid, cid).Scan(&e.EnrolledAt)
+	var pgErr *pgconn.PgError
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		return Enrollment{}, ErrCourseNotFound
+	case errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation:
+		return Enrollment{}, ErrAlreadyEnrolled
+	case err != nil:
+		return Enrollment{}, fmt.Errorf("insert enrollment: %w", err)
+	}
+	return e, nil
+}
+
+// Get returns userID's enrollment in a published, active course, or nil if the user is
+// not enrolled.
+func (r *Repository) Get(ctx context.Context, userID, courseID string) (*Enrollment, error) {
+	uid, cid, err := parseIDs(userID, courseID)
+	if err != nil {
+		return nil, err
+	}
+	var enrolledAt pgtype.Timestamptz
+	err = r.db.QueryRow(ctx, `
+		SELECT e.enrolled_at
+		FROM courses c
+		LEFT JOIN enrollments e ON e.course_id = c.id AND e.user_id = $1
+		WHERE c.id = $2 AND c.status = 'published' AND c.deleted_at IS NULL`,
+		uid, cid).Scan(&enrolledAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrCourseNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get enrollment: %w", err)
+	}
+	if !enrolledAt.Valid {
+		return nil, nil
+	}
+	return &Enrollment{UserID: userID, CourseID: courseID, EnrolledAt: enrolledAt.Time}, nil
+}
+
+// Exists reports whether userID is enrolled in courseID, whatever the course's state:
+// a deleted or unpublished course is then reported by the content endpoint itself.
+func (r *Repository) Exists(ctx context.Context, userID, courseID string) (bool, error) {
+	uid, cid, err := parseIDs(userID, courseID)
+	if errors.Is(err, ErrCourseNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var exists bool
+	err = r.db.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM enrollments WHERE user_id = $1 AND course_id = $2)`,
+		uid, cid).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check enrollment: %w", err)
+	}
+	return exists, nil
+}
+
+// parseIDs turns the IDs into UUIDs. A malformed course ID comes from a URL and cannot
+// name a course; a malformed user ID cannot come from the gateway.
+func parseIDs(userID, courseID string) (uid, cid pgtype.UUID, err error) {
+	if err := uid.Scan(userID); err != nil {
+		return uid, cid, ErrInvalidUser
+	}
+	if err := cid.Scan(courseID); err != nil {
+		return uid, cid, ErrCourseNotFound
+	}
+	return uid, cid, nil
+}

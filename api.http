@@ -165,6 +165,24 @@ Authorization: Bearer {{access_token}}
 GET {{host}}/content/courses/{{course_id}}/content
 Authorization: Bearer {{access_token}}
 
+### ---- Enrollment (any logged-in user; the course must be published) ----
+
+### Enroll in the course — 201
+POST {{host}}/content/courses/{{course_id}}/enroll
+Authorization: Bearer {{access_token}}
+
+### Enroll again — 409 already_enrolled
+POST {{host}}/content/courses/{{course_id}}/enroll
+Authorization: Bearer {{access_token}}
+
+### Enrollment status — 200 {"course_id": ..., "enrolled": true, "enrolled_at": ...}
+GET {{host}}/content/courses/{{course_id}}/enrollment
+Authorization: Bearer {{access_token}}
+
+### The internal check is not routable from outside — 404
+GET {{host}}/content/internal/enrollment-check?user_id=00000000-0000-0000-0000-000000000000&course_id={{course_id}}
+Authorization: Bearer {{access_token}}
+
 ### Delete lesson (soft delete) — 204
 DELETE {{host}}/content/lessons/{{lesson_id}}
 Authorization: Bearer {{access_token}}
