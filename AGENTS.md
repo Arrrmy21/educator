@@ -1,0 +1,90 @@
+# AGENTS.md
+
+Online learning platform: three Go services behind an Nginx gateway, REST for sync calls, Kafka for async events.
+Source of truth for design: `docs/architecture.md`, `docs/adr/`. Task list: `docs/plan.md`.
+
+## Repository Layout
+
+```
+go.work              # Go workspace: one module per service
+core/                # Core Service (:8081) — auth, users, progress. Module: educator/core
+content/             # Content Service (:8082) — courses, lessons, enrollment. Module: educator/content
+media/               # Media Service (:8083) — upload, HLS transcoding, streaming. Module: educator/media
+gateway/             # Nginx config — routing, JWT check (auth_request), rate limiting, CORS, caching
+docs/                # requirements, architecture, ADRs, plan
+```
+
+Each Go service follows the same layout:
+
+```
+<service>/
+  cmd/api/main.go    # entrypoint: config, wiring, graceful shutdown
+  internal/<domain>/ # packages grouped by domain, not by layer
+    handler.go       # HTTP: decode, validate, call service, encode
+    service.go       # business logic
+    repository.go    # data access (PostgreSQL, Redis, MinIO)
+    model.go         # domain types
+  migrations/        # golang-migrate SQL files, owned by this service only
+  Dockerfile         # multi-stage build
+```
+
+Code shared by several services (e.g. the Kafka producer/consumer package from task 013a) goes into a separate `pkg/` module added to `go.work`. Do not create it before it is needed. When it is added, each consuming module needs `require educator/pkg v0.0.0` plus `replace educator/pkg => ../pkg` in its `go.mod` (`go mod tidy` ignores `go.work`), and Docker builds must use the repo root as build context.
+
+## Commands
+
+Run from the repo root. Commands that take `./...` must run inside each module, because the root is a workspace, not a module.
+
+```bash
+# Build all services
+go build ./core/... ./content/... ./media/...
+
+# Vet
+go vet ./core/... ./content/... ./media/...
+
+# Test (per module, always with -race; -race needs cgo, so a C compiler must be on PATH)
+for m in core content media; do (cd $m && go test -race -count=1 ./...); done
+
+# Lint (golangci-lint v2, per module)
+for m in core content media; do (cd $m && golangci-lint run ./...); done
+
+# Format
+goimports -w core content media
+
+# Tidy dependencies (per module)
+(cd <service> && go mod tidy)
+```
+
+Tools: `go install golang.org/x/tools/cmd/goimports@latest`, `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`.
+
+## Conventions
+
+- **HTTP router**: standard library `net/http` with Go 1.22+ patterns (`mux.HandleFunc("GET /courses/{id}", h)`, `r.PathValue("id")`). No third-party router.
+- **Layers**: handler → service → repository. Handlers never touch the database; repositories hold no business rules. No skipping layers.
+- **Interfaces**: small, defined by the consumer (service defines the repository interface it needs).
+- **Context**: `context.Context` is the first parameter of every function that does I/O.
+- **Errors**: wrap with `fmt.Errorf("...: %w", err)`. Domain errors are sentinel or typed errors; they are mapped to HTTP status codes in one place per service.
+- **Logging**: `log/slog` with the JSON handler. Include the request ID.
+- **Config**: environment variables, read once at startup into a config struct passed down explicitly. No global config, no config files with secrets.
+- **Shutdown**: `signal.NotifyContext` + `http.Server.Shutdown(ctx)`.
+- **Migrations**: golang-migrate, SQL files in `<service>/migrations/`, run on startup. Every up migration has a working down migration.
+- **API**: all client routes are under `/api/v1` at the gateway. List endpoints use cursor pagination (`?cursor=&limit=`, default 20, max 100) and the envelope `{ "data": [...], "next_cursor": "..." }`.
+- **Identity**: services trust the `X-User-ID`, `X-User-Role` and `X-Enrollment-Verified` headers set by the gateway. They do not parse JWTs, except Core's `/auth/validate`. This trust is only safe because the gateway always overwrites or clears these headers before proxying (never forwards client-supplied values), and services are reachable only through the gateway.
+- **Kafka consumers**: idempotent (upsert by entity ID), at-least-once delivery, poison messages go to a dead-letter topic.
+
+## Tests
+
+- Table-driven tests.
+- Handlers: `httptest.NewRecorder` / `httptest.NewServer`.
+- Database code: integration tests against real PostgreSQL (preferred tool: `testcontainers-go`; adding it still needs approval).
+- Behavior change → add or update tests. Bug fix → reproduce in a failing test first.
+
+## Prohibitions
+
+- No imports across service modules. Services talk only via HTTP (through the gateway or internal endpoints) or Kafka.
+- No service reads or writes another service's database. Each service owns its database (`core_db`, `content_db`, `media_db`).
+- No `fmt.Print*`, `log.Print*` or `log.Fatal*` in production code; use `slog` (in `main`: `slog.Error(...)` then `os.Exit(1)`).
+- No secrets in code, config files, or Docker images; use environment variables.
+- No third-party router. New dependencies (including any ORM or query generator) need approval.
+- No buffering whole uploads in memory in the Media Service; stream to MinIO.
+- No editing applied migrations; add a new migration instead.
+- No publishing service ports (8081–8083) outside the Docker network except for local debugging. `/internal/*` and `/auth/validate` must not be routable from outside the gateway.

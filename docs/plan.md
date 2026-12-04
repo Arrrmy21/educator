@@ -4,7 +4,7 @@
 
 | ID | Title | Service/Language | Dependencies | Status |
 |----|-------|-----------------|--------------|--------|
-| 001 | Repo setup: AGENTS.md and CLAUDE.md | — | — | todo |
+| 001 | Repo setup: AGENTS.md and CLAUDE.md | — | — | done |
 | 002 | Walking skeleton | Core / Go | 001 | todo |
 | 003 | Database migrations setup | Core / Go | 002 | todo |
 | 004 | User registration + login + JWT | Core / Go | 003 | todo |
@@ -40,11 +40,11 @@
 **Service**: —
 **Description**: Generate project `AGENTS.md` from `docs/architecture.md` and project `CLAUDE.md` referencing it. Set up Go workspace for multi-service monorepo.
 **Acceptance criteria**:
-- [ ] `AGENTS.md` exists with build/test/lint commands, layer boundaries, prohibitions
-- [ ] `CLAUDE.md` exists and includes `@AGENTS.md`
-- [ ] Go workspace (`go.work`) configured for multi-module monorepo
-- [ ] Directory layout created: `core/`, `content/`, `media/`, `gateway/`
-- [ ] Each service module has `cmd/api/main.go` as entrypoint
+- [x] `AGENTS.md` exists with build/test/lint commands, layer boundaries, prohibitions
+- [x] `CLAUDE.md` exists and includes `@AGENTS.md`
+- [x] Go workspace (`go.work`) configured for multi-module monorepo
+- [x] Directory layout created: `core/`, `content/`, `media/`, `gateway/`
+- [x] Each service module has `cmd/api/main.go` as entrypoint
 
 ### Task 002: Walking skeleton
 **Service**: Core / Go
