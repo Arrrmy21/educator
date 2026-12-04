@@ -1,0 +1,248 @@
+# Architecture
+
+## Overview
+
+Domain-grouped microservices: three business services behind an API gateway, communicating synchronously via REST and asynchronously via Kafka. All services written in Go. See [ADR-0001](adr/0001-domain-grouped-microservices.md), [ADR-0002](adr/0002-go-for-all-services.md).
+
+## Components
+
+```mermaid
+graph TD
+    Client[Web Browser] --> GW[API Gateway<br/>Nginx]
+    GW --> Core[Core Service<br/>auth · users · progress]
+    GW --> Content[Content Service<br/>courses · lessons]
+    GW --> Media[Media Service<br/>upload · streaming]
+
+    Core --> PG_Core[(PostgreSQL<br/>core_db)]
+    Content --> PG_Content[(PostgreSQL<br/>content_db)]
+    Media --> PG_Media[(PostgreSQL<br/>media_db)]
+    Media --> MinIO[(MinIO)]
+
+    GW --> Redis[(Redis<br/>cache)]
+    Core --> Redis
+    Media --> Redis
+
+    Core --> Kafka{Kafka}
+    Content --> Kafka
+    Media --> Kafka
+
+    subgraph Observability
+        Prometheus
+        Grafana
+        Loki
+        Jaeger
+    end
+```
+
+| Component | Language | Responsibility |
+|-----------|----------|---------------|
+| API Gateway | Nginx | Routing, rate limiting, JWT validation, CORS, response caching |
+| Core Service | Go | User registration/login, JWT issuance, user profiles, progress tracking |
+| Content Service | Go | Course and lesson CRUD, curriculum structure, enrollment |
+| Media Service | Go | File upload to MinIO, HLS transcoding, video streaming, image serving |
+
+## Data Model
+
+```mermaid
+erDiagram
+    users ||--o{ enrollments : enrolls
+    users ||--o{ user_progress : tracks
+    courses ||--o{ lessons : contains
+    courses ||--o{ enrollments : has
+    lessons ||--o{ user_progress : tracked_by
+    lessons ||--o{ lesson_media : has
+    lesson_media }o--|| media_items : references
+
+    users {
+        uuid id PK
+        string email
+        string password_hash
+        string role
+        timestamp created_at
+    }
+
+    courses {
+        uuid id PK
+        string title
+        string description
+        string status
+        timestamp created_at
+    }
+
+    lessons {
+        uuid id PK
+        uuid course_id FK
+        string title
+        text content
+        int sort_order
+        string status
+    }
+
+    media_items {
+        uuid id PK
+        string type
+        string storage_key
+        string status
+        timestamp created_at
+    }
+
+    lesson_media {
+        uuid id PK
+        uuid lesson_id FK
+        uuid media_id
+        int sort_order
+    }
+
+    enrollments {
+        uuid id PK
+        uuid user_id FK
+        uuid course_id FK
+        timestamp enrolled_at
+    }
+
+    user_progress {
+        uuid id PK
+        uuid user_id FK
+        uuid lesson_id FK
+        string status
+        timestamp completed_at
+    }
+```
+
+### Storage Decisions
+
+| Store | Technology | Owns | Rationale |
+|-------|-----------|------|-----------|
+| core_db | PostgreSQL | users, user_progress | User data and progress are tightly coupled |
+| content_db | PostgreSQL | courses, lessons, enrollments, lesson_media | Content domain owns curriculum, enrollment, and lesson-media links |
+| media_db | PostgreSQL | media_items | Media Service owns upload state, processing status, storage keys |
+| Object storage | MinIO | HLS segments, images | S3-compatible, free, handles large binary files |
+| Cache | Redis | Sessions, hot data | JWT session blacklist, frequently accessed course listings, chunk metadata |
+
+## API Contracts
+
+### API Gateway
+All routes prefixed with `/api/v1`. Gateway validates JWT on protected routes and attaches user claims (`X-User-ID`, `X-User-Role`) to forwarded request headers. For enrollment-restricted routes, the gateway calls Content Service to verify enrollment for the specific course in the request path and sets `X-Enrollment-Verified: true` on success (403 otherwise). This avoids passing full enrollment lists in headers and uses Content as the enrollment source of truth (no race condition after enrollment).
+
+All list endpoints use cursor-based pagination: `?cursor=<opaque>&limit=<n>` (default limit 20, max 100). Response envelope: `{ "data": [...], "next_cursor": "..." }`.
+
+### Core Service (`:8081`)
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| POST | /auth/register | no | Register a new user |
+| POST | /auth/login | no | Login, receive access + refresh tokens |
+| POST | /auth/refresh | no | Exchange refresh token for new access token |
+| GET | /users/me | yes | Get current user profile |
+| GET | /users/me/progress | yes | Get progress across all courses (paginated) |
+| POST | /progress | yes | Mark a lesson as started/completed |
+| GET | /health | no | Liveness check |
+| GET | /ready | no | Readiness check (DB, Redis, Kafka connectivity) |
+
+### Content Service (`:8082`)
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | /courses | yes | List published courses (paginated) |
+| GET | /courses/:id | yes | Get course preview (title, description, lesson titles, lesson count) |
+| GET | /courses/:id/content | enrolled | Get full course content (lesson bodies, media links) |
+| POST | /courses | admin | Create a course |
+| PUT | /courses/:id | admin | Update a course |
+| DELETE | /courses/:id | admin | Delete a course |
+| POST | /courses/:id/lessons | admin | Add a lesson |
+| PUT | /lessons/:id | admin | Update a lesson |
+| DELETE | /lessons/:id | admin | Delete a lesson |
+| POST | /courses/:id/enroll | yes | Enroll in a course |
+| GET | /courses/:id/enrollment | yes | Check enrollment status |
+| GET | /health | no | Liveness check |
+| GET | /ready | no | Readiness check (DB, Kafka connectivity) |
+
+### Media Service (`:8083`)
+
+Upload constraints: max file size 2 GB, accepted types: `video/mp4`, `image/jpeg`, `image/png`. Uploads use multipart streaming (not buffered in memory).
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| POST | /media/upload | admin | Upload a file (returns media ID, processing is async) |
+| GET | /media/:id | yes | Get media metadata |
+| GET | /media/:id/stream | enrolled | Stream video via HLS (enrollment verified via gateway headers) |
+| GET | /media/:id/thumbnail | yes | Get image/thumbnail |
+| GET | /health | no | Liveness check |
+| GET | /ready | no | Readiness check (MinIO, Kafka connectivity) |
+
+## Communication Patterns
+
+**Synchronous**: Client → Gateway → Service (REST/JSON). All client-facing requests.
+
+**Asynchronous (Kafka)**:
+
+| Event | Producer | Consumer | Purpose |
+|-------|----------|----------|---------|
+| `media.processed` | Media | Content | Update lesson with media URLs after processing |
+| `lesson.completed` | Core | Content | Content can track completion stats |
+| `user.enrolled` | Content | Core | Core knows which courses the user is in (for progress queries) |
+| `course.published` | Content | Core | Core can cache course metadata for progress display |
+| `lesson.deleted` | Content | Core | Core cleans up or soft-deletes orphaned progress records |
+| `course.deleted` | Content | Core | Core cleans up enrollments and progress for deleted course |
+
+Consumers must be idempotent (upsert by entity ID, not blind insert). Delivery guarantee: at-least-once. Poison messages go to a dead-letter topic.
+
+**Course completion**: computed on read. Core Service derives course completion from lesson-level progress — when all lessons in a course are marked completed, the course is complete. No separate event needed.
+
+## Failure Modes
+
+| Failure | Impact | Mitigation |
+|---------|--------|------------|
+| API Gateway down | Total outage — no requests reach any service | Docker restart policy (always), health check probe from external monitor |
+| Core Service down | No auth, no progress tracking | Gateway returns 503; cached JWTs still valid until expiry |
+| Content Service down | Can't browse or manage courses | Gateway returns 503; future enhancement: Redis cache for course listings |
+| Media Service down | No video/image delivery | Text content still available; gateway returns 503 for media routes |
+| Kafka down | Async events delayed | Sync paths unaffected; events replayed when Kafka recovers |
+| Redis down | No caching, token blacklist unavailable | Services fall back to DB queries; higher latency. JWT blacklist is best-effort — short access token expiry (15 min) bounds the blast radius |
+| PostgreSQL (core_db) down | No auth, no progress | Critical — no mitigation beyond restart/failover |
+| PostgreSQL (content_db) down | No course data | Critical — no mitigation beyond restart/failover |
+| MinIO down | No media storage/streaming | Text content unaffected; uploads and streaming fail |
+
+## Security
+
+- **Authentication**: JWT issued by Core Service, validated at the API Gateway
+- **Token lifecycle**: access token (15 min expiry) + refresh token (7 day expiry). Client uses `POST /auth/refresh` to get a new access token. Refresh tokens are single-use (rotated on each refresh). Token blacklist in Redis is best-effort — short access token expiry is the primary security boundary.
+- **Authorization**: role-based (student, admin) checked in each service. Enrollment-restricted endpoints rely on `X-Enrollment-Verified` header set by the gateway after checking with Content Service.
+- **Secrets management**: environment variables, not in code or config files
+- **Data encryption**: TLS between client and gateway; internal network is trusted (Docker network)
+
+## Database Migrations
+
+Schema migrations managed with [golang-migrate](https://github.com/golang-migrate/migrate). Each service owns its migrations in `migrations/`. Migrations run on service startup (or via CLI for manual control).
+
+## Deployment
+
+```mermaid
+graph LR
+    subgraph Docker Compose
+        GW[Nginx Gateway]
+        Core[Core Service]
+        Content[Content Service]
+        Media[Media Service]
+        PG[(PostgreSQL<br/>core_db + content_db + media_db)]
+        Redis[(Redis)]
+        MinIO[(MinIO)]
+        Kafka[Kafka KRaft]
+        Prometheus
+        Grafana
+        Loki
+        Jaeger
+    end
+```
+
+One PostgreSQL instance hosts three logical databases (core_db, content_db, media_db). Kafka runs in KRaft mode (no Zookeeper).
+
+- **Local**: `docker-compose up` runs the full stack
+- **CI/CD**: merge to main triggers build → push images → deploy to server
+- **Observability**: Prometheus scrapes all services, Grafana dashboards, Loki for logs, Jaeger for traces
+
+## Key ADRs
+
+- [ADR-0001](adr/0001-domain-grouped-microservices.md) — Domain-grouped microservices (3 services + gateway)
+- [ADR-0002](adr/0002-go-for-all-services.md) — Go for all services
+- [ADR-0003](adr/0003-chunked-video-streaming.md) — HLS video streaming with caching
