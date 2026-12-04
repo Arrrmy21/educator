@@ -14,9 +14,12 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"educator/content/internal/apierr"
 	"educator/content/internal/config"
+	"educator/content/internal/course"
 	"educator/content/migrations"
 	"educator/pkg/health"
+	"educator/pkg/httpx"
 	"educator/pkg/migrate"
 )
 
@@ -60,6 +63,8 @@ func run(log *slog.Logger) error {
 
 	mux := http.NewServeMux()
 	health.NewHandler(required, nil, readyCheckTimeout, log).Register(mux)
+	resp := httpx.NewResponder(apierr.Map, log)
+	course.NewHandler(course.NewService(course.NewRepository(db)), resp).Register(mux)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

@@ -1,0 +1,24 @@
+// Package apierr maps the Content Service's domain errors to HTTP problems. It is the
+// single place where error-to-status decisions are made for this service.
+package apierr
+
+import (
+	"errors"
+	"net/http"
+
+	"educator/content/internal/course"
+	"educator/pkg/httpx"
+	"educator/pkg/validation"
+)
+
+// Map implements httpx.Mapper.
+func Map(err error) (*httpx.Problem, bool) {
+	var ve *validation.Error
+	switch {
+	case errors.As(err, &ve):
+		return &httpx.Problem{Status: http.StatusBadRequest, Code: "validation_failed", Message: "request validation failed", Fields: ve.Fields}, true
+	case errors.Is(err, course.ErrNotFound):
+		return &httpx.Problem{Status: http.StatusNotFound, Code: "course_not_found", Message: "course not found"}, true
+	}
+	return nil, false
+}

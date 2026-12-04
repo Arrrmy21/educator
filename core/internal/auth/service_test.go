@@ -15,6 +15,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"educator/core/internal/user"
+	"educator/pkg/validation"
 )
 
 func newTestService(t *testing.T, store UserStore) *Service {
@@ -59,9 +60,9 @@ func TestRegister(t *testing.T) {
 			u, err := newTestService(t, store).Register(context.Background(), tt.email, tt.password)
 
 			if tt.wantFields != nil {
-				var ve *ValidationError
+				var ve *validation.Error
 				if !errors.As(err, &ve) {
-					t.Fatalf("err = %v, want ValidationError", err)
+					t.Fatalf("err = %v, want validation.Error", err)
 				}
 				if !maps.Equal(ve.Fields, tt.wantFields) {
 					t.Errorf("fields = %v, want %v", ve.Fields, tt.wantFields)
@@ -134,9 +135,9 @@ func TestLogin(t *testing.T) {
 			sess, err := svc.Login(ctx, tt.email, tt.password)
 			switch {
 			case tt.wantFields != nil:
-				var ve *ValidationError
+				var ve *validation.Error
 				if !errors.As(err, &ve) || !maps.Equal(ve.Fields, tt.wantFields) {
-					t.Fatalf("err = %v, want ValidationError %v", err, tt.wantFields)
+					t.Fatalf("err = %v, want validation.Error %v", err, tt.wantFields)
 				}
 				return
 			case tt.wantErr != nil:

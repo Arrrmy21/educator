@@ -11,7 +11,7 @@
 | 005 | Refresh tokens + token lifecycle | Core / Go | 004 | done |
 | 006 | JWT validation + claims injection | Gateway / Nginx | 005 | done |
 | 007 | Content Service scaffolding | Content / Go | 002 | done |
-| 008 | Course CRUD (admin) | Content / Go | 006, 007 | todo |
+| 008 | Course CRUD (admin) | Content / Go | 006, 007 | done |
 | 009 | Lesson CRUD (admin) | Content / Go | 008 | todo |
 | 010 | Course listing + detail (student) | Content / Go | 009 | todo |
 | 011 | Enrollment | Content / Go | 010 | todo |
@@ -131,12 +131,12 @@
 **Dependencies**: 006, 007
 **Description**: Admin endpoints to create, update, and delete courses. Requires JWT validation (006) for admin role check.
 **Acceptance criteria**:
-- [ ] `POST /courses` creates a course (title, description) — admin only (checked via `X-User-Role`)
-- [ ] `PUT /courses/:id` updates a course — admin only
-- [ ] `DELETE /courses/:id` soft-deletes a course — admin only
-- [ ] Non-admin requests return 403
-- [ ] Input validation on title (required, max length)
-- [ ] Course has status: draft, published
+- [x] `POST /courses` creates a course (title, description) — admin only (checked via `X-User-Role`)
+- [x] `PUT /courses/:id` updates a course — admin only
+- [x] `DELETE /courses/:id` soft-deletes a course — admin only
+- [x] Non-admin requests return 403
+- [x] Input validation on title (required, max length)
+- [x] Course has status: draft, published
 
 ### Task 009: Lesson CRUD (admin)
 **Service**: Content / Go

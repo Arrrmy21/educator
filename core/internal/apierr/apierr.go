@@ -9,11 +9,12 @@ import (
 	"educator/core/internal/auth"
 	"educator/core/internal/user"
 	"educator/pkg/httpx"
+	"educator/pkg/validation"
 )
 
 // Map implements httpx.Mapper.
 func Map(err error) (*httpx.Problem, bool) {
-	var ve *auth.ValidationError
+	var ve *validation.Error
 	switch {
 	case errors.As(err, &ve):
 		return &httpx.Problem{Status: http.StatusBadRequest, Code: "validation_failed", Message: "request validation failed", Fields: ve.Fields}, true

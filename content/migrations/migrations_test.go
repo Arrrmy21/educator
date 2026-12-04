@@ -36,6 +36,16 @@ func TestCoursesMigration(t *testing.T) {
 		}
 	})
 
+	t.Run("soft delete column", func(t *testing.T) {
+		var deletedAt *string
+		if err := pool.QueryRow(ctx, `INSERT INTO courses (title) VALUES ('x') RETURNING deleted_at::text`).Scan(&deletedAt); err != nil {
+			t.Fatalf("insert: %v", err)
+		}
+		if deletedAt != nil {
+			t.Errorf("deleted_at = %v, want NULL for a new course", *deletedAt)
+		}
+	})
+
 	t.Run("constraints", func(t *testing.T) {
 		rejected := []struct{ name, sql string }{
 			{"unknown status", `INSERT INTO courses (title, status) VALUES ('x', 'archived')`},
@@ -51,7 +61,7 @@ func TestCoursesMigration(t *testing.T) {
 		}
 	})
 
-	if err := migrate.Down(ctx, dsn, migrations.FS); err != nil {
+	if err := migrate.Down(ctx, dsn, migrations.FS); err != nil { // reverts 000002, then 000001
 		t.Fatalf("Down: %v", err)
 	}
 	if coursesTableExists(t, pool) {

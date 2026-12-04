@@ -15,6 +15,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"educator/core/internal/user"
+	"educator/pkg/validation"
 )
 
 const (
@@ -27,15 +28,6 @@ const (
 // ErrInvalidCredentials is returned for a wrong password and for an unknown email alike,
 // so the response does not reveal which emails are registered.
 var ErrInvalidCredentials = errors.New("invalid email or password")
-
-// ValidationError lists invalid input fields with a message for each.
-type ValidationError struct {
-	Fields map[string]string
-}
-
-func (e *ValidationError) Error() string {
-	return fmt.Sprintf("validation failed: %v", e.Fields)
-}
 
 // UserStore is the user storage the auth service needs.
 type UserStore interface {
@@ -120,7 +112,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (Session, e
 		fields["password"] = "is required"
 	}
 	if len(fields) > 0 {
-		return Session{}, &ValidationError{Fields: fields}
+		return Session{}, &validation.Error{Fields: fields}
 	}
 	if len(password) > maxPasswordBytes {
 		// Registration never accepts such a password, so it cannot match.
@@ -265,7 +257,7 @@ func validateRegistration(email, password string) error {
 	}
 
 	if len(fields) > 0 {
-		return &ValidationError{Fields: fields}
+		return &validation.Error{Fields: fields}
 	}
 	return nil
 }

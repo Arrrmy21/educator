@@ -81,3 +81,38 @@ GET {{host}}/users/me
 Authorization: Bearer {{access_token}}
 X-User-ID: 00000000-0000-0000-0000-000000000000
 X-User-Role: admin
+
+### ---- Courses (admin only) ----
+### Needs an admin: promote your user with the psql command in AGENTS.md, then run Login
+### again so the token carries the new role. As a student these return 403 forbidden.
+
+### Create course — 201, always starts as draft; saves its id
+POST {{host}}/content/courses
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"title": "Go basics", "description": "Types, functions and packages"}
+
+> {% client.global.set("course_id", response.body.id); %}
+
+### Create course with invalid input — 400 validation_failed
+POST {{host}}/content/courses
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"title": "   "}
+
+### Publish course (PUT replaces title, description and status) — 200
+PUT {{host}}/content/courses/{{course_id}}
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"title": "Go basics", "description": "Types, functions and packages", "status": "published"}
+
+### Delete course (soft delete) — 204
+DELETE {{host}}/content/courses/{{course_id}}
+Authorization: Bearer {{access_token}}
+
+### Delete it again — 404 course_not_found
+DELETE {{host}}/content/courses/{{course_id}}
+Authorization: Bearer {{access_token}}
