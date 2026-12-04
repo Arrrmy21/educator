@@ -18,7 +18,7 @@
 | 012 | Kafka infrastructure | Infra | 002 | todo |
 | 013a | Cross-service events: enrollment + publish | Core + Content / Go | 011, 012 | todo |
 | 013b | Cross-service events: deletion + DLQ | Core + Content / Go | 013a | todo |
-| 014 | Enrollment verification in gateway | Gateway / Nginx | 011 | todo |
+| 014 | Enrollment verification in gateway | Gateway / Nginx | 011 | done |
 | 015 | Progress tracking | Core / Go | 006, 003 | todo |
 | 016 | Course completion | Core / Go | 015, 013a | todo |
 | 017 | Media Service scaffolding + MinIO | Media / Go | 006, 012 | todo |
@@ -156,7 +156,7 @@
 **Acceptance criteria**:
 - [x] `GET /courses` returns published courses, paginated (cursor + limit)
 - [x] `GET /courses/:id` returns course preview (title, description, lesson titles, lesson count) — any authenticated user
-- [x] `GET /courses/:id/content` returns full content (lesson bodies, media links) — enrolled only. Media links are deferred to task 019b (`lesson_media`); until task 014 the gateway clears `X-Enrollment-Verified`, so it returns 403
+- [x] `GET /courses/:id/content` returns full content (lesson bodies, media links) — enrolled only. Media links are deferred to task 019b (`lesson_media`); the gateway sets `X-Enrollment-Verified` since task 014
 - [x] Response envelope: `{ "data": [...], "next_cursor": "..." }`
 - [x] Draft courses not visible to students
 - [x] Pagination defaults: limit=20, max=100
@@ -209,11 +209,11 @@
 **Dependencies**: 011
 **Description**: For enrollment-restricted routes, the gateway calls Content Service to verify enrollment for the specific course in the request path and sets `X-Enrollment-Verified: true`. Uses `auth_request` module with a subrequest to Content's internal enrollment-check endpoint.
 **Acceptance criteria**:
-- [ ] Nginx subrequests to Content's `/internal/enrollment-check` for enrollment-restricted routes
-- [ ] `X-Enrollment-Verified: true` header set on success
-- [ ] Unenrolled user gets 403 (gateway returns it, not upstream)
-- [ ] `GET /courses/:id/content` requires enrollment
-- [ ] `GET /courses/:id` (preview) and `GET /courses` remain open to all authenticated users
+- [x] Nginx subrequests to Content's `/internal/enrollment-check` for enrollment-restricted routes
+- [x] `X-Enrollment-Verified: true` header set on success
+- [x] Unenrolled user gets 403 (gateway returns it, not upstream)
+- [x] `GET /courses/:id/content` requires enrollment
+- [x] `GET /courses/:id` (preview) and `GET /courses` remain open to all authenticated users
 
 ### Task 015: Progress tracking
 **Service**: Core / Go

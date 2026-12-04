@@ -161,10 +161,6 @@ Authorization: Bearer {{access_token}}
 GET {{host}}/content/courses/{{course_id}}
 Authorization: Bearer {{access_token}}
 
-### Full course content — 403 not_enrolled until the gateway enrollment check (task 014)
-GET {{host}}/content/courses/{{course_id}}/content
-Authorization: Bearer {{access_token}}
-
 ### ---- Enrollment (any logged-in user; the course must be published) ----
 
 ### Enroll in the course — 201
@@ -177,6 +173,10 @@ Authorization: Bearer {{access_token}}
 
 ### Enrollment status — 200 {"course_id": ..., "enrolled": true, "enrolled_at": ...}
 GET {{host}}/content/courses/{{course_id}}/enrollment
+Authorization: Bearer {{access_token}}
+
+### Full course content — 200 once enrolled; 403 not_enrolled (from the gateway) before
+GET {{host}}/content/courses/{{course_id}}/content
 Authorization: Bearer {{access_token}}
 
 ### The internal check is not routable from outside — 404
