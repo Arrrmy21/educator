@@ -89,6 +89,42 @@ func TestUsersMigration(t *testing.T) {
 		}
 	})
 
+	t.Run("user progress", func(t *testing.T) {
+		var userID string
+		if err := pool.QueryRow(ctx, `INSERT INTO users (email, password_hash) VALUES ('progress@example.com', 'x') RETURNING id`).Scan(&userID); err != nil {
+			t.Fatal(err)
+		}
+		const lesson, course = "44444444-4444-4444-4444-444444444444", "22222222-2222-2222-2222-222222222222"
+		insert := `INSERT INTO user_progress (user_id, lesson_id, course_id, status, completed_at) VALUES ($1, $2, $3, $4, $5)`
+		if _, err := pool.Exec(ctx, insert, userID, lesson, course, "started", nil); err != nil {
+			t.Fatal(err)
+		}
+		tests := []struct {
+			name, lesson, status string
+			completedAt          any
+			want                 string
+		}{
+			{"second row for the lesson", lesson, "started", nil, pgUniqueViolation},
+			{"unknown status", "55555555-5555-5555-5555-555555555555", "paused", nil, pgCheckViolation},
+			{"completed without time", "55555555-5555-5555-5555-555555555555", "completed", nil, pgCheckViolation},
+			{"started with time", "55555555-5555-5555-5555-555555555555", "started", "2026-12-04T12:00:00Z", pgCheckViolation},
+		}
+		for _, tt := range tests {
+			_, err := pool.Exec(ctx, insert, userID, tt.lesson, course, tt.status, tt.completedAt)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != tt.want {
+				t.Errorf("%s: err = %v, want SQLSTATE %s", tt.name, err, tt.want)
+			}
+		}
+		if _, err := pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, userID); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM user_progress`).Scan(&n); err != nil || n != 0 {
+			t.Errorf("progress after deleting the user = %d, %v; want 0 (cascade)", n, err)
+		}
+	})
+
 	if err := migrate.Up(ctx, dsn, migrations.FS); err != nil {
 		t.Fatalf("second Up must be a no-op: %v", err)
 	}

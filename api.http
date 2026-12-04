@@ -183,6 +183,35 @@ Authorization: Bearer {{access_token}}
 GET {{host}}/content/internal/enrollment-check?user_id=00000000-0000-0000-0000-000000000000&course_id={{course_id}}
 Authorization: Bearer {{access_token}}
 
+### ---- Progress (enrolled students) ----
+### Core learns of enrollments and published lessons from Kafka events, usually within
+### a second of the change.
+
+### Mark the lesson started — 200
+POST {{host}}/progress
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"lesson_id": "{{lesson_id}}", "status": "started"}
+
+### Mark it completed — 200; emits lesson.completed once (repeat: 200, nothing changes)
+POST {{host}}/progress
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"lesson_id": "{{lesson_id}}", "status": "completed"}
+
+### Unknown lesson, or one never published — 404 lesson_not_found
+POST {{host}}/progress
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"lesson_id": "00000000-0000-0000-0000-000000000000", "status": "started"}
+
+### My progress — 200 {"data": [{"course_id", "title", "enrolled_at", "lessons": [...]}], "next_cursor"}
+GET {{host}}/users/me/progress?limit=20
+Authorization: Bearer {{access_token}}
+
 ### Delete lesson (soft delete) — 204
 DELETE {{host}}/content/lessons/{{lesson_id}}
 Authorization: Bearer {{access_token}}

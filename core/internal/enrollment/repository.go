@@ -19,6 +19,18 @@ func NewRepository(db *pgxpool.Pool) *Repository {
 	return &Repository{db: db}
 }
 
+// IsEnrolled reports whether Core has seen the user's enrollment in the course.
+func (r *Repository) IsEnrolled(ctx context.Context, userID, courseID string) (bool, error) {
+	var ok bool
+	err := r.db.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM enrollments WHERE user_id = $1 AND course_id = $2)`,
+		userID, courseID).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("check enrollment: %w", err)
+	}
+	return ok, nil
+}
+
 // Add inserts the enrollment unless it is already there.
 func (r *Repository) Add(ctx context.Context, e events.UserEnrolled) error {
 	_, err := r.db.Exec(ctx, `

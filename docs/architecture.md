@@ -105,8 +105,10 @@ erDiagram
         uuid id PK
         uuid user_id FK
         uuid lesson_id FK
+        uuid course_id
         string status
         timestamp completed_at
+        timestamp updated_at
     }
 ```
 

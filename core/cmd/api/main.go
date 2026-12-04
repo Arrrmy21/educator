@@ -22,12 +22,14 @@ import (
 	"educator/core/internal/config"
 	"educator/core/internal/course"
 	"educator/core/internal/enrollment"
+	"educator/core/internal/progress"
 	"educator/core/internal/user"
 	"educator/core/migrations"
 	"educator/pkg/health"
 	"educator/pkg/httpx"
 	"educator/pkg/kafka"
 	"educator/pkg/migrate"
+	"educator/pkg/outbox"
 )
 
 const (
@@ -35,6 +37,8 @@ const (
 	readyCheckTimeout  = 2 * time.Second
 	topicRetryInterval = 5 * time.Second
 	consumerGroup      = "core"
+	relayInterval      = time.Second
+	relayBatch         = 100
 )
 
 func main() {
@@ -119,6 +123,7 @@ func run(log *slog.Logger) error {
 	// After migrations: the handlers write to the cache tables.
 	enrollments := enrollment.NewService(enrollment.NewRepository(db))
 	courses := course.NewService(course.NewRepository(db))
+	bg.Go(func() { outbox.NewRelay(db, kcl, log, relayInterval, relayBatch).Run(bgCtx) })
 	bg.Go(func() {
 		kafka.Consume(bgCtx, consumer, log, map[string]kafka.Handler{
 			kafka.TopicUserEnrolled:    kafka.HandlerFor(enrollments.HandleUserEnrolled),
@@ -143,6 +148,8 @@ func run(log *slog.Logger) error {
 	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)
 	auth.NewHandler(authSvc, resp, cfg.RefreshCookieSecure).Register(mux)
 	user.NewHandler(user.NewService(users), resp).Register(mux)
+	progressSvc := progress.NewService(course.NewRepository(db), enrollment.NewRepository(db), progress.NewRepository(db))
+	progress.NewHandler(progressSvc, resp).Register(mux)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

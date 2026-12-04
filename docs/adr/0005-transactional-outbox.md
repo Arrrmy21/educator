@@ -32,7 +32,7 @@ The record key is the entity the consumer orders by (course ID for course events
 
 `version` is a per-course counter (`courses.snapshot_version`), increased when the snapshot is taken. Every write that emits a snapshot holds the course row lock (lesson writes take it first with `FOR UPDATE`; a course update holds it through its `UPDATE`), so concurrent edits of one course are serialized and the counter follows commit order. It lives on the course, not in the outbox, so recreating the outbox table cannot make new snapshots look old.
 
-Unpublishing (back to draft) emits nothing: Core keeps the last snapshot, and students keep their progress. Deletion is a separate event (`course.deleted`, task 013b).
+Unpublishing (back to draft) emits nothing: Core keeps the last snapshot, and enrolled students keep their progress and can still record it for that snapshot's lessons. Deletion is a separate event (`course.deleted`, task 013b).
 
 ### Consumers
 

@@ -2,8 +2,11 @@ package course
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"educator/pkg/events"
@@ -17,6 +20,28 @@ type Repository struct {
 // NewRepository returns a Repository backed by db.
 func NewRepository(db *pgxpool.Pool) *Repository {
 	return &Repository{db: db}
+}
+
+// ErrLessonNotFound is returned for a lesson that is not in any cached snapshot.
+var ErrLessonNotFound = errors.New("lesson not found")
+
+const pgInvalidTextRepresentation = "22P02"
+
+// CourseOfLesson returns the course of a lesson in the cached snapshots, which hold the
+// published lessons of each course's last published snapshot. A course moved back to
+// draft keeps its last snapshot (ADR-0005), so its lessons are still found. It returns
+// ErrLessonNotFound for any other lesson and for an ID that is not a UUID.
+func (r *Repository) CourseOfLesson(ctx context.Context, lessonID string) (string, error) {
+	var courseID string
+	err := r.db.QueryRow(ctx, `SELECT course_id FROM course_cache_lessons WHERE lesson_id = $1`, lessonID).Scan(&courseID)
+	var pgErr *pgconn.PgError
+	if errors.Is(err, pgx.ErrNoRows) || (errors.As(err, &pgErr) && pgErr.Code == pgInvalidTextRepresentation) {
+		return "", ErrLessonNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("find course of lesson: %w", err)
+	}
+	return courseID, nil
 }
 
 // Apply stores snap if its version is newer than the stored snapshot of the course. The

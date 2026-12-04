@@ -35,6 +35,14 @@ func TestHandleUserEnrolledIsIdempotent(t *testing.T) {
 		t.Errorf("rows = %d, enrolled_at = %v; want one row at %v", n, enrolledAt, e.EnrolledAt)
 	}
 
+	repo := enrollment.NewRepository(db)
+	if ok, err := repo.IsEnrolled(ctx, e.UserID, e.CourseID); err != nil || !ok {
+		t.Errorf("IsEnrolled = %v, %v; want true", ok, err)
+	}
+	if ok, err := repo.IsEnrolled(ctx, e.UserID, "33333333-3333-3333-3333-333333333333"); err != nil || ok {
+		t.Errorf("IsEnrolled for another course = %v, %v; want false", ok, err)
+	}
+
 	if err := svc.HandleUserEnrolled(ctx, events.Envelope{}, events.UserEnrolled{UserID: "bad", CourseID: e.CourseID}); err == nil {
 		t.Error("a malformed user ID was accepted")
 	}

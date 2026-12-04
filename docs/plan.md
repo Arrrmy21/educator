@@ -19,7 +19,7 @@
 | 013a | Cross-service events: enrollment + publish | Core + Content / Go | 011, 012 | done |
 | 013b | Cross-service events: deletion + DLQ | Core + Content / Go | 013a | todo |
 | 014 | Enrollment verification in gateway | Gateway / Nginx | 011 | done |
-| 015 | Progress tracking | Core / Go | 006, 003 | todo |
+| 015 | Progress tracking | Core / Go | 006, 003 | done |
 | 016 | Course completion | Core / Go | 015, 013a | todo |
 | 017 | Media Service scaffolding + MinIO | Media / Go | 006, 012 | todo |
 | 018 | File upload | Media / Go | 017 | todo |
@@ -190,7 +190,7 @@
 **Acceptance criteria**:
 - [x] Content produces `user.enrolled` → Core consumes (caches enrollment data)
 - [x] Content produces `course.published` → Core consumes (caches course metadata)
-- [ ] Core produces `lesson.completed` → Content consumes (tracks completion stats). Content consumer done; Core produces it from progress, task 015
+- [x] Core produces `lesson.completed` → Content consumes (tracks completion stats)
 - [x] Consumers are idempotent (upsert by entity ID)
 - [x] Shared Kafka producer/consumer Go package usable by all services
 
@@ -220,11 +220,11 @@
 **Dependencies**: 006, 003
 **Description**: Track per-lesson progress for enrolled users. Core Service owns progress data.
 **Acceptance criteria**:
-- [ ] `POST /progress` marks a lesson as started or completed
-- [ ] `GET /users/me/progress` returns progress across all enrolled courses (paginated)
-- [ ] Migration creates `user_progress` table (id, user_id, lesson_id, status, completed_at)
-- [ ] Duplicate progress update is idempotent
-- [ ] Core produces `lesson.completed` event to Kafka
+- [x] `POST /progress` marks a lesson as started or completed
+- [x] `GET /users/me/progress` returns progress across all enrolled courses (paginated)
+- [x] Migration creates `user_progress` table (id, user_id, lesson_id, status, completed_at)
+- [x] Duplicate progress update is idempotent
+- [x] Core produces `lesson.completed` event to Kafka
 
 ### Task 016: Course completion
 **Service**: Core / Go

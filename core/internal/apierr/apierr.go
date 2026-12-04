@@ -7,6 +7,8 @@ import (
 	"net/http"
 
 	"educator/core/internal/auth"
+	"educator/core/internal/course"
+	"educator/core/internal/progress"
 	"educator/core/internal/user"
 	"educator/pkg/httpx"
 	"educator/pkg/validation"
@@ -28,6 +30,12 @@ func Map(err error) (*httpx.Problem, bool) {
 		return &httpx.Problem{Status: http.StatusUnauthorized, Code: "invalid_credentials", Message: "invalid email or password"}, true
 	case errors.Is(err, auth.ErrInvalidRefreshToken):
 		return &httpx.Problem{Status: http.StatusUnauthorized, Code: "invalid_refresh_token", Message: "refresh token is missing, expired or already used; log in again"}, true
+	case errors.Is(err, course.ErrLessonNotFound):
+		return &httpx.Problem{Status: http.StatusNotFound, Code: "lesson_not_found", Message: "lesson not found"}, true
+	case errors.Is(err, progress.ErrNotEnrolled):
+		return &httpx.Problem{Status: http.StatusForbidden, Code: "not_enrolled", Message: "you are not enrolled in this lesson's course"}, true
+	case errors.Is(err, progress.ErrInvalidCursor):
+		return &httpx.Problem{Status: http.StatusBadRequest, Code: "validation_failed", Message: "request validation failed", Fields: map[string]string{"cursor": "is invalid"}}, true
 	case errors.Is(err, auth.ErrStoreUnavailable):
 		return &httpx.Problem{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "session service is temporarily unavailable, try again later"}, true
 	}
