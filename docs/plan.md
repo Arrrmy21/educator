@@ -20,7 +20,7 @@
 | 013b | Cross-service events: deletion + DLQ | Core + Content / Go | 013a | done |
 | 014 | Enrollment verification in gateway | Gateway / Nginx | 011 | done |
 | 015 | Progress tracking | Core / Go | 006, 003 | done |
-| 016 | Course completion | Core / Go | 015, 013a | todo |
+| 016 | Course completion | Core / Go | 015, 013a | done |
 | 017 | Media Service scaffolding + MinIO | Media / Go | 006, 012 | todo |
 | 018 | File upload | Media / Go | 017 | todo |
 | 019a | HLS transcoding: ffmpeg + local | Media / Go | 018 | todo |
@@ -231,10 +231,10 @@
 **Dependencies**: 015, 013a
 **Description**: Compute course completion from lesson-level progress.
 **Acceptance criteria**:
-- [ ] `GET /users/me/progress` includes per-course completion percentage
-- [ ] Course is complete when all its lessons are marked completed
-- [ ] Completion computed on read (no separate storage)
-- [ ] Course metadata (total lessons) cached from `course.published` events
+- [x] `GET /users/me/progress` includes per-course completion percentage
+- [x] Course is complete when all its lessons are marked completed
+- [x] Completion computed on read (no separate storage)
+- [x] Course metadata (total lessons) cached from `course.published` events
 
 ### Task 017: Media Service scaffolding + MinIO
 **Service**: Media / Go

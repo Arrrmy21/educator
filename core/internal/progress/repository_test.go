@@ -245,6 +245,10 @@ func TestListCourses(t *testing.T) {
 		}
 	})
 
+	if cp := o.Completion(); cp != (progress.Completion{TotalLessons: 2, CompletedLessons: 1, Percent: 50}) {
+		t.Errorf("older course completion = %+v", cp)
+	}
+
 	if _, _, err := repo.ListCourses(ctx, user, "not-a-cursor", 2); err != progress.ErrInvalidCursor {
 		t.Errorf("bad cursor: err = %v, want ErrInvalidCursor", err)
 	}

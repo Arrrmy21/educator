@@ -175,6 +175,11 @@ func TestList(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
+			if len(body.Data) == 1 {
+				if c := body.Data[0]; c.TotalLessons != 1 || c.CompletedLessons != 0 || c.CompletionPercent != 0 || c.Completed {
+					t.Errorf("completion fields = %+v", c)
+				}
+			}
 			if len(body.Data) != 1 || len(body.Data[0].Lessons) != 1 || body.Data[0].Lessons[0].Status != progress.StatusNotStarted ||
 				body.NextCursor == nil || *body.NextCursor != "next" {
 				t.Errorf("body = %s", rec.Body)

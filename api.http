@@ -208,7 +208,8 @@ Content-Type: application/json
 
 {"lesson_id": "00000000-0000-0000-0000-000000000000", "status": "started"}
 
-### My progress — 200 {"data": [{"course_id", "title", "enrolled_at", "lessons": [...]}], "next_cursor"}
+### My progress — 200 {"data": [{"course_id", "title", "enrolled_at", "total_lessons", "completed_lessons",
+### "completion_percent", "completed", "lessons": [...]}], "next_cursor"}
 GET {{host}}/users/me/progress?limit=20
 Authorization: Bearer {{access_token}}
 
