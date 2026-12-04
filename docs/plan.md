@@ -17,7 +17,7 @@
 | 011 | Enrollment | Content / Go | 010 | done |
 | 012 | Kafka infrastructure | Infra | 002 | done |
 | 013a | Cross-service events: enrollment + publish | Core + Content / Go | 011, 012 | done |
-| 013b | Cross-service events: deletion + DLQ | Core + Content / Go | 013a | todo |
+| 013b | Cross-service events: deletion + DLQ | Core + Content / Go | 013a | done |
 | 014 | Enrollment verification in gateway | Gateway / Nginx | 011 | done |
 | 015 | Progress tracking | Core / Go | 006, 003 | done |
 | 016 | Course completion | Core / Go | 015, 013a | todo |
@@ -199,10 +199,10 @@
 **Dependencies**: 013a
 **Description**: Wire deletion events and configure dead-letter topic for poison messages.
 **Acceptance criteria**:
-- [ ] Content produces `lesson.deleted` → Core consumes (cleans up progress)
-- [ ] Content produces `course.deleted` → Core consumes (cleans up progress and cached metadata)
-- [ ] Dead-letter topic configured for all consumers
-- [ ] Poison messages (deserialization failures, repeated processing errors) routed to DLT
+- [x] Content produces `lesson.deleted` → Core consumes (cleans up progress)
+- [x] Content produces `course.deleted` → Core consumes (cleans up progress and cached metadata)
+- [x] Dead-letter topic configured for all consumers
+- [x] Poison messages (deserialization failures, repeated processing errors) routed to DLT
 
 ### Task 014: Enrollment verification in gateway
 **Service**: Gateway / Nginx

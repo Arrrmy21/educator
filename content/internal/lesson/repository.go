@@ -10,6 +10,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"educator/content/internal/snapshot"
+	"educator/pkg/events"
+	"educator/pkg/kafka"
+	"educator/pkg/outbox"
 )
 
 // Repository stores lessons in PostgreSQL (content_db).
@@ -127,13 +130,20 @@ func (r *Repository) Delete(ctx context.Context, id string) error {
 		if err != nil {
 			return "", err
 		}
-		tag, err := tx.Exec(ctx, `UPDATE lessons SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`, lid)
+		e := events.LessonDeleted{CourseID: courseID}
+		err = tx.QueryRow(ctx, `
+			UPDATE lessons SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL
+			RETURNING id, deleted_at`, lid).Scan(&e.LessonID, &e.DeletedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Deleted by a transaction that held the course lock before us.
+			return "", ErrNotFound
+		}
 		if err != nil {
 			return "", err
 		}
-		if tag.RowsAffected() == 0 {
-			// Deleted by a transaction that held the course lock before us.
-			return "", ErrNotFound
+		// Drafts too: Core may hold progress from before the lesson was unpublished.
+		if err := outbox.Add(ctx, tx, kafka.TopicLessonDeleted, courseID, e); err != nil {
+			return "", err
 		}
 		return courseID, nil
 	})

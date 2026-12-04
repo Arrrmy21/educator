@@ -10,6 +10,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"educator/content/internal/snapshot"
+	"educator/pkg/events"
+	"educator/pkg/kafka"
+	"educator/pkg/outbox"
 )
 
 // Repository stores courses in PostgreSQL (content_db).
@@ -75,12 +78,29 @@ func (r *Repository) Delete(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	tag, err := r.db.Exec(ctx, `UPDATE courses SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`, uid)
+	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("delete course: %w", err)
 	}
-	if tag.RowsAffected() == 0 {
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Drafts too: Core may still hold a snapshot from before an unpublish.
+	var e events.CourseDeleted
+	err = tx.QueryRow(ctx, `
+		UPDATE courses SET deleted_at = now(), snapshot_version = snapshot_version + 1
+		WHERE id = $1 AND deleted_at IS NULL
+		RETURNING id, snapshot_version, deleted_at`, uid).Scan(&e.CourseID, &e.Version, &e.DeletedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("delete course: %w", err)
+	}
+	if err := outbox.Add(ctx, tx, kafka.TopicCourseDeleted, e.CourseID, e); err != nil {
+		return fmt.Errorf("delete course: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("delete course: %w", err)
 	}
 	return nil
 }

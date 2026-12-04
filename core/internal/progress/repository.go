@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"educator/core/internal/course"
 	"educator/pkg/events"
 	"educator/pkg/kafka"
 	"educator/pkg/outbox"
@@ -42,6 +43,17 @@ func (r *Repository) Record(ctx context.Context, userID, lessonID, courseID stri
 		return Progress{}, fmt.Errorf("record progress: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Lock the cached lesson so a concurrent lesson or course deletion (which deletes
+	// this row before the progress rows) waits for this write, and its cleanup sees it.
+	var one int
+	err = tx.QueryRow(ctx, `SELECT 1 FROM course_cache_lessons WHERE lesson_id = $1 FOR SHARE`, lessonID).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Progress{}, course.ErrLessonNotFound
+	}
+	if err != nil {
+		return Progress{}, fmt.Errorf("lock lesson: %w", err)
+	}
 
 	p, err := scanProgress(tx.QueryRow(ctx, `
 		INSERT INTO user_progress (user_id, lesson_id, course_id, status, completed_at)

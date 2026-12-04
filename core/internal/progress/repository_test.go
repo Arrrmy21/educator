@@ -2,6 +2,7 @@ package progress_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sync"
 	"testing"
@@ -249,5 +250,63 @@ func TestListCourses(t *testing.T) {
 	}
 	if items, next, err := repo.ListCourses(ctx, newUser(t, db, "none@example.com"), "", 2); err != nil || len(items) != 0 || next != "" {
 		t.Errorf("no enrollments: %v, %q, %v", items, next, err)
+	}
+}
+
+// A progress write racing a lesson deletion must not leave a row the deletion's cleanup
+// missed: the write waits for the deletion and then reports the lesson as not found.
+func TestRecordWaitsForConcurrentLessonDelete(t *testing.T) {
+	db := testdb.Migrated(t, migrations.FS)
+	repo := progress.NewRepository(db)
+	ctx := context.Background()
+	user := newUser(t, db, "race@example.com")
+	publish(t, db, courseID, "Go", events.LessonRef{ID: lessonID, Title: "Intro"})
+
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `DELETE FROM course_cache_lessons WHERE lesson_id = $1`, lessonID); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := repo.Record(ctx, user, lessonID, courseID, progress.StatusCompleted)
+		done <- err
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		select {
+		case err := <-done:
+			t.Fatalf("Record returned before the deletion committed: %v", err)
+		default:
+		}
+		var waiting int
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE wait_event_type = 'Lock' AND query LIKE '%course_cache_lessons%FOR SHARE%'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Record never waited for the deletion")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, course.ErrLessonNotFound) {
+		t.Errorf("err = %v, want ErrLessonNotFound", err)
+	}
+	var n int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM user_progress`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("progress rows = %d, %v; want 0", n, err)
+	}
+	if evs := completedEvents(t, db); len(evs) != 0 {
+		t.Errorf("events = %d, want 0", len(evs))
 	}
 }

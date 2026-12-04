@@ -1,0 +1,1 @@
+DROP TABLE course_cache_deleted_lessons;

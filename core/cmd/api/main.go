@@ -86,7 +86,8 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer kcl.Close()
-	consumer, err := kafka.NewConsumer(cfg.KafkaBrokers, consumerGroup, kafka.TopicUserEnrolled, kafka.TopicCoursePublished)
+	consumer, err := kafka.NewConsumer(cfg.KafkaBrokers, consumerGroup,
+		kafka.TopicUserEnrolled, kafka.TopicCoursePublished, kafka.TopicCourseDeleted, kafka.TopicLessonDeleted)
 	if err != nil {
 		return err
 	}
@@ -113,7 +114,10 @@ func run(log *slog.Logger) error {
 	bgCtx, cancelBg := context.WithCancel(context.WithoutCancel(ctx))
 	var bg sync.WaitGroup
 	defer func() { cancelBg(); bg.Wait() }()
-	bg.Go(func() { kafka.EnsureTopicsUntilDone(bgCtx, kcl, log, topicRetryInterval, kafka.TopicLessonCompleted) })
+	bg.Go(func() {
+		kafka.EnsureTopicsUntilDone(bgCtx, kcl, log, topicRetryInterval,
+			kafka.TopicLessonCompleted, kafka.DeadLetterTopic(consumerGroup))
+	})
 
 	if err := migrate.Up(ctx, cfg.DatabaseURL, migrations.FS); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
@@ -125,9 +129,11 @@ func run(log *slog.Logger) error {
 	courses := course.NewService(course.NewRepository(db))
 	bg.Go(func() { outbox.NewRelay(db, kcl, log, relayInterval, relayBatch).Run(bgCtx) })
 	bg.Go(func() {
-		kafka.Consume(bgCtx, consumer, log, map[string]kafka.Handler{
+		kafka.Consume(bgCtx, consumer, log, kafka.Options{DeadLetterTopic: kafka.DeadLetterTopic(consumerGroup)}, map[string]kafka.Handler{
 			kafka.TopicUserEnrolled:    kafka.HandlerFor(enrollments.HandleUserEnrolled),
 			kafka.TopicCoursePublished: kafka.HandlerFor(courses.HandleCoursePublished),
+			kafka.TopicCourseDeleted:   kafka.HandlerFor(courses.HandleCourseDeleted),
+			kafka.TopicLessonDeleted:   kafka.HandlerFor(courses.HandleLessonDeleted),
 		})
 	})
 

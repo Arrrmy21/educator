@@ -74,6 +74,20 @@ func TestRepository(t *testing.T) {
 	if err := repo.Delete(ctx, created.ID); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}
+	var payload struct {
+		Version  int64  `json:"version"`
+		CourseID string `json:"course_id"`
+	}
+	if err := db.QueryRow(ctx, `SELECT payload FROM outbox WHERE topic = 'course.deleted' AND key = $1`, created.ID).Scan(&payload); err != nil {
+		t.Fatalf("course.deleted not stored: %v", err)
+	}
+	// One snapshot (version 1) was emitted above; the deletion must come after it.
+	if payload.CourseID != created.ID || payload.Version != 2 {
+		t.Errorf("course.deleted = %+v, want version 2 for %s", payload, created.ID)
+	}
+	if got := takeEvents(t, db); len(got) != 1 {
+		t.Errorf("events after deleting = %v, want only course.deleted", got)
+	}
 
 	notFound := []struct {
 		name string

@@ -32,13 +32,26 @@ The record key is the entity the consumer orders by (course ID for course events
 
 `version` is a per-course counter (`courses.snapshot_version`), increased when the snapshot is taken. Every write that emits a snapshot holds the course row lock (lesson writes take it first with `FOR UPDATE`; a course update holds it through its `UPDATE`), so concurrent edits of one course are serialized and the counter follows commit order. It lives on the course, not in the outbox, so recreating the outbox table cannot make new snapshots look old.
 
-Unpublishing (back to draft) emits nothing: Core keeps the last snapshot, and enrolled students keep their progress and can still record it for that snapshot's lessons. Deletion is a separate event (`course.deleted`, task 013b).
+Unpublishing (back to draft) emits nothing: Core keeps the last snapshot, and enrolled students keep their progress and can still record it for that snapshot's lessons.
+
+### Deletions
+
+Content emits `course.deleted` and `lesson.deleted` (key: course ID) in the delete transaction, for drafts too, since Core may hold a snapshot from before an unpublish.
+- `course.deleted` carries the next snapshot `version`. Core keeps the cache row as a tombstone (`deleted_at`) with that version, and removes the course's cached lessons, enrollments and progress. A late `course.published` is older than the tombstone and is ignored; a late `user.enrolled` for a tombstoned course is dropped.
+- `lesson.deleted`: Core removes the lesson from its cache (so no new progress is accepted, also in a course back in draft, which emits no snapshots), deletes its progress, and keeps a lesson tombstone (`course_cache_deleted_lessons`). The two topics are not ordered against each other, so a snapshot taken before the deletion can be applied after it; its copy of the lesson is skipped.
+- Races in Core: a progress write holds the cached lesson `FOR SHARE`, and deletions remove cached lessons before progress, so a write racing a deletion either finishes first (and is cleaned up) or finds no lesson. `user.enrolled` and `course.deleted` take a per-course advisory lock, which matters once Core runs several replicas.
 
 ### Consumers
 
-`pkg/kafka.Consume` runs a consumer group, handles records one at a time, and commits offsets only after the handler succeeded. A failing handler is retried with backoff; poison messages go to a dead-letter topic (task 013b).
+`pkg/kafka.Consume` runs a consumer group, handles records one at a time, and commits offsets only after the handler succeeded or the record was dead-lettered.
 
-Known limit: while a handler keeps failing (e.g. its database is down), the member holds its partitions and blocks group rebalances. With one replica per service this only delays events; with several, a joining member makes the broker evict the blocked one after the rebalance timeout, and its uncommitted batch is handled again by the new owner (still at-least-once).
+Dead letters: each consumer group has one dead-letter topic, `<group>.dlt` (`core.dlt`, `content.dlt`), created by its service at startup. A record goes there with its original key and value plus headers naming the source topic, partition, offset, the error and the attempt count:
+- at once, if it is not a valid envelope, its topic has no handler, or its payload does not decode;
+- after 8 attempts with backoff (about a minute), if the handler keeps failing.
+
+If the copy is too large for the dead-letter topic, it is sent without its value (header `dlt.value_dropped`); the source coordinates still locate the original while the source topic retains it.
+
+The retry bound is a trade-off. It keeps one bad record from stopping its partition, and limits how long a failing handler blocks group rebalances (a blocked member is evicted after the rebalance timeout, about a minute). The price: if a dependency such as the database is down for longer, the records handled meanwhile are dead-lettered and must be replayed by producing them back to their source topic; handlers are idempotent, so replaying is safe. Dead-lettering itself is retried until Kafka accepts the record, so nothing is committed before its copy is safe.
 
 ## Consequences
 

@@ -47,3 +47,61 @@ func TestHandleUserEnrolledIsIdempotent(t *testing.T) {
 		t.Error("a malformed user ID was accepted")
 	}
 }
+
+// With several Core replicas, user.enrolled and course.deleted for one course can be
+// handled at once. The enrollment must wait for the deletion and then be dropped, or
+// the deletion's cleanup would miss it.
+func TestAddWaitsForConcurrentCourseDelete(t *testing.T) {
+	db := testdb.Migrated(t, migrations.FS)
+	repo := enrollment.NewRepository(db)
+	ctx := context.Background()
+	const courseID = "22222222-2222-2222-2222-222222222222"
+
+	// What course.DeleteCourse does first: the course lock, then the tombstone.
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, courseID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO course_cache (course_id, title, version, deleted_at) VALUES ($1, '', 1, now())`, courseID); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- repo.Add(ctx, events.UserEnrolled{UserID: "11111111-1111-1111-1111-111111111111", CourseID: courseID, EnrolledAt: time.Now()})
+	}()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		select {
+		case err := <-done:
+			t.Fatalf("Add returned before the deletion committed: %v", err)
+		default:
+		}
+		var waiting int
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE wait_event_type = 'Lock' AND query LIKE '%pg_advisory_xact_lock%' AND pid <> pg_backend_pid()`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Add never waited for the course lock")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM enrollments`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("enrollments = %d, %v; want 0 for a deleted course", n, err)
+	}
+}

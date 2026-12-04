@@ -89,7 +89,8 @@ func run(log *slog.Logger) error {
 	defer func() { cancelBg(); bg.Wait() }()
 	bg.Go(func() {
 		kafka.EnsureTopicsUntilDone(bgCtx, kcl, log, topicRetryInterval,
-			kafka.TopicUserEnrolled, kafka.TopicCoursePublished, kafka.TopicLessonDeleted, kafka.TopicCourseDeleted)
+			kafka.TopicUserEnrolled, kafka.TopicCoursePublished, kafka.TopicLessonDeleted, kafka.TopicCourseDeleted,
+			kafka.DeadLetterTopic(consumerGroup))
 	})
 
 	if err := migrate.Up(ctx, cfg.DatabaseURL, migrations.FS); err != nil {
@@ -101,7 +102,7 @@ func run(log *slog.Logger) error {
 	bg.Go(func() { outbox.NewRelay(db, kcl, log, relayInterval, relayBatch).Run(bgCtx) })
 	completions := completion.NewService(completion.NewRepository(db))
 	bg.Go(func() {
-		kafka.Consume(bgCtx, consumer, log, map[string]kafka.Handler{
+		kafka.Consume(bgCtx, consumer, log, kafka.Options{DeadLetterTopic: kafka.DeadLetterTopic(consumerGroup)}, map[string]kafka.Handler{
 			kafka.TopicLessonCompleted: kafka.HandlerFor(completions.HandleLessonCompleted),
 		})
 	})

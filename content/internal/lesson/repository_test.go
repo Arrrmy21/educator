@@ -172,14 +172,21 @@ func TestRepository(t *testing.T) {
 		if err := repo.Delete(ctx, l.ID); err != nil {
 			t.Fatal(err)
 		}
-		want := "course.published " + pub
-		if got := takeEvents(t, db); !slices.Equal(got, []string{want, want, want}) {
-			t.Errorf("events = %v, want three snapshots of %s", got, pub)
+		snap, deleted := "course.published "+pub, "lesson.deleted "+pub
+		if got := takeEvents(t, db); !slices.Equal(got, []string{snap, snap, deleted, snap}) {
+			t.Errorf("events = %v, want snapshots of %s and the deletion keyed by the course", got, pub)
 		}
 
 		draft := newCourse(t, db)
-		if _, err := repo.Create(ctx, draft, "x", "", nil); err != nil {
+		dl, err := repo.Create(ctx, draft, "x", "", nil)
+		if err != nil {
 			t.Fatal(err)
+		}
+		if err := repo.Delete(ctx, dl.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := takeEvents(t, db); !slices.Equal(got, []string{"lesson.deleted " + draft}) {
+			t.Errorf("events = %v, want only lesson.deleted for a lesson of a draft course", got)
 		}
 		if _, err := repo.Create(ctx, "00000000-0000-0000-0000-000000000000", "x", "", nil); err == nil {
 			t.Fatal("create in unknown course succeeded")

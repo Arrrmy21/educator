@@ -65,6 +65,22 @@ type LessonRef struct {
 	SortOrder int    `json:"sort_order"`
 }
 
+// CourseDeleted is the payload of course.deleted (key: course ID). Version continues
+// the course's snapshot versions, so it is newer than every course.published of the
+// course and a late snapshot cannot bring the course back.
+type CourseDeleted struct {
+	Version   int64     `json:"version"`
+	CourseID  string    `json:"course_id"`
+	DeletedAt time.Time `json:"deleted_at"`
+}
+
+// LessonDeleted is the payload of lesson.deleted (key: course ID).
+type LessonDeleted struct {
+	LessonID  string    `json:"lesson_id"`
+	CourseID  string    `json:"course_id"`
+	DeletedAt time.Time `json:"deleted_at"`
+}
+
 // LessonCompleted is the payload of lesson.completed (key: user ID).
 type LessonCompleted struct {
 	UserID      string    `json:"user_id"`

@@ -31,13 +31,29 @@ func (r *Repository) IsEnrolled(ctx context.Context, userID, courseID string) (b
 	return ok, nil
 }
 
-// Add inserts the enrollment unless it is already there.
+// Add inserts the enrollment unless it is already there or the course is known to be
+// deleted (a user.enrolled that arrives after course.deleted). It takes the same
+// per-course lock as course.DeleteCourse, so with several replicas an enrollment
+// handled during a deletion waits for it and is then dropped.
 func (r *Repository) Add(ctx context.Context, e events.UserEnrolled) error {
-	_, err := r.db.Exec(ctx, `
-		INSERT INTO enrollments (user_id, course_id, enrolled_at) VALUES ($1, $2, $3)
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("insert enrollment: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext($1))`, e.CourseID); err != nil {
+		return fmt.Errorf("lock course: %w", err)
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO enrollments (user_id, course_id, enrolled_at)
+		SELECT $1::uuid, $2::uuid, $3::timestamptz
+		WHERE NOT EXISTS (SELECT 1 FROM course_cache WHERE course_id = $2::uuid AND deleted_at IS NOT NULL)
 		ON CONFLICT (user_id, course_id) DO NOTHING`,
 		e.UserID, e.CourseID, e.EnrolledAt)
 	if err != nil {
+		return fmt.Errorf("insert enrollment: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("insert enrollment: %w", err)
 	}
 	return nil
