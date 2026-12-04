@@ -12,8 +12,8 @@ import (
 	"time"
 
 	"educator/core/internal/apierr"
-	"educator/core/internal/httpx"
 	"educator/core/internal/user"
+	"educator/pkg/httpx"
 )
 
 type fakeStore struct {

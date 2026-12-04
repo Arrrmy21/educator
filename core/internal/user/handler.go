@@ -3,7 +3,7 @@ package user
 import (
 	"net/http"
 
-	"educator/core/internal/httpx"
+	"educator/pkg/httpx"
 )
 
 // Handler serves the user endpoints. They sit behind the gateway's JWT check,

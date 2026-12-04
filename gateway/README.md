@@ -8,5 +8,6 @@ Nginx API gateway and web server, published on host port 8080. `Dockerfile` buil
 - Adds dev CORS headers (any origin) on API responses and answers `OPTIONS` preflight with 204.
 - Clears `X-User-ID`, `X-User-Role` and `X-Enrollment-Verified` from client requests; only the gateway may set them.
 - Protected routes (currently `/api/v1/users/*`) are checked with `auth_request` against Core's `/auth/validate`; on success the token's identity is forwarded as `X-User-ID` / `X-User-Role`, otherwise the gateway answers 401 JSON itself. Public: `/api/v1/health`, `/api/v1/ready`, `/api/v1/auth/*` (except `validate`, which is internal).
+- Routes `/api/v1/content/*` to the Content Service. Only `/api/v1/content/health` and `/api/v1/content/ready` are public; every other Content route requires a valid token.
 
 Planned: enrollment checks (task 014), media response caching (task 021).

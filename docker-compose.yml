@@ -10,10 +10,14 @@ services:
       - "8080:80"
     depends_on:
       - core
+      - content
     restart: unless-stopped
 
   core:
-    build: ./core
+    build:
+      # Repo root, so the image can include the shared pkg/ module.
+      context: .
+      dockerfile: core/Dockerfile
     environment:
       HTTP_ADDR: ":8081"
       DATABASE_URL: postgres://${POSTGRES_USER:?set in .env}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/core_db?sslmode=disable
@@ -21,14 +25,44 @@ services:
       JWT_SECRET: ${JWT_SECRET:?set in .env}
       REFRESH_COOKIE_SECURE: ${REFRESH_COOKIE_SECURE:-true}
     depends_on:
-      postgres:
-        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
       redis:
         # Only ordering: core starts (degraded) even if redis never becomes healthy.
         condition: service_started
     # Longer than the service's SHUTDOWN_TIMEOUT (10s) so SIGKILL never cuts a graceful shutdown short.
     stop_grace_period: 20s
     restart: unless-stopped
+
+  content:
+    build:
+      context: .
+      dockerfile: content/Dockerfile
+    environment:
+      HTTP_ADDR: ":8082"
+      DATABASE_URL: postgres://${POSTGRES_USER:?set in .env}:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/content_db?sslmode=disable
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    # Longer than the service's SHUTDOWN_TIMEOUT (10s) so SIGKILL never cuts a graceful shutdown short.
+    stop_grace_period: 20s
+    restart: unless-stopped
+
+  # One-shot: creates missing service databases, then exits. Add new ones to DATABASES.
+  db-init:
+    image: postgres:17-alpine
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:?set in .env}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      DATABASES: core_db content_db
+    volumes:
+      - ./deploy/postgres/create-databases.sh:/create-databases.sh:ro
+    command: ["sh", "/create-databases.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
 
   postgres:
     image: postgres:17-alpine
@@ -37,11 +71,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      # TCP, not the unix socket: during first-time init postgres listens only on the
-      # socket, so a socket check could pass before the init scripts have run.
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d core_db"]
+      # TCP, not the unix socket: during first-time setup postgres runs a temporary
+      # server on the socket only, so a socket check could pass before setup is done.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d postgres"]
       interval: 5s
       timeout: 3s
       retries: 10

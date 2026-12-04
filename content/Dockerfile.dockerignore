@@ -1,0 +1,5 @@
+# The context is the whole repo; send only this service and the shared module.
+*
+!content
+!pkg
+**/*_test.go

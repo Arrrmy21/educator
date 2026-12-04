@@ -10,8 +10,10 @@ go.work              # Go workspace: one module per service
 core/                # Core Service (:8081) — auth, users, progress. Module: educator/core
 content/             # Content Service (:8082) — courses, lessons, enrollment. Module: educator/content
 media/               # Media Service (:8083) — upload, HLS transcoding, streaming. Module: educator/media
+pkg/                 # Shared Go code (health, migrate, httpx, testdb). Module: educator/pkg
 gateway/             # Nginx config + Dockerfile (builds web/ in) — routing, JWT check (auth_request), rate limiting, SPA serving
 web/                 # Web UI: React + TypeScript + Vite SPA, npm
+deploy/              # create-databases.sh, run by the db-init compose service
 docs/                # requirements, architecture, ADRs, plan
 ```
 
@@ -26,10 +28,11 @@ Each Go service follows the same layout:
     repository.go    # data access (PostgreSQL, Redis, MinIO)
     model.go         # domain types
   migrations/        # golang-migrate SQL files, owned by this service only
-  Dockerfile         # multi-stage build
+  Dockerfile         # multi-stage build; context is the repo root (it copies pkg/)
+  Dockerfile.dockerignore  # limits that context to <service>/ and pkg/
 ```
 
-Code shared by several services (e.g. the Kafka producer/consumer package from task 013a) goes into a separate `pkg/` module added to `go.work`. Do not create it before it is needed. When it is added, each consuming module needs `require educator/pkg v0.0.0` plus `replace educator/pkg => ../pkg` in its `go.mod` (`go mod tidy` ignores `go.work`), and Docker builds must use the repo root as build context.
+Code shared by several services goes into the `pkg/` module (`educator/pkg`): `health` (/health, /ready), `migrate` (golang-migrate runner), `httpx` (JSON responses, error envelope, `DecodeJSON`), `testdb` (PostgreSQL testcontainer). Domain code and each service's `apierr` mapping stay in the service. A module using `pkg` needs `require educator/pkg v0.0.0` plus `replace educator/pkg => ../pkg` in its `go.mod` (`go mod tidy` ignores `go.work`), and its Docker build uses the repo root as context.
 
 ## Commands
 
@@ -37,30 +40,30 @@ Run from the repo root. Commands that take `./...` must run inside each module, 
 
 ```bash
 # Build all services
-go build ./core/... ./content/... ./media/...
+go build ./core/... ./content/... ./media/... ./pkg/...
 
 # Vet
-go vet ./core/... ./content/... ./media/...
+go vet ./core/... ./content/... ./media/... ./pkg/...
 
 # Test (per module, always with -race; -race needs cgo, so a C compiler must be on PATH).
 # Integration tests start containers via testcontainers-go, so Docker must be running.
-for m in core content media; do (cd $m && go test -race -count=1 ./...); done
+for m in core content media pkg; do (cd $m && go test -race -count=1 ./...); done
 
 # Unit tests only (skips integration tests that need Docker)
-for m in core content media; do (cd $m && go test -race -short -count=1 ./...); done
+for m in core content media pkg; do (cd $m && go test -race -short -count=1 ./...); done
 
 # Lint (golangci-lint v2, per module)
-for m in core content media; do (cd $m && golangci-lint run ./...); done
+for m in core content media pkg; do (cd $m && golangci-lint run ./...); done
 
 # Format
-goimports -w core content media
+goimports -w core content media pkg
 
 # Tidy dependencies (per module)
 (cd <service> && go mod tidy)
 ```
 
-On Windows without a C compiler, run race tests in a container instead (the socket mount lets testcontainers start sibling containers):
-`docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/<service>:/src" -v educator-gomod:/go/pkg/mod -w /src golang:1.27.4 go test -race -count=1 ./...`
+On Windows without a C compiler, run race tests in a container instead (the socket mount lets testcontainers start sibling containers; the repo root is mounted because modules use `../pkg`):
+`docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src" -v educator-gomod:/go/pkg/mod -w /src/<module> golang:1.27.4 go test -race -count=1 ./...`
 
 Tools: `go install golang.org/x/tools/cmd/goimports@latest`, `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`.
 
@@ -85,7 +88,7 @@ docker compose down                  # add -v to also drop the postgres volume
 
 The gateway image contains the built web UI and `gateway/nginx.conf`: after changing either, run `docker compose up -d --build gateway`.
 
-Only the gateway publishes a port. Postgres init scripts in `deploy/postgres/init/` run only when the volume is first created.
+Only the gateway publishes a port. The one-shot `db-init` service creates each service's database if it is missing, on every `up`, so a new database also appears on an existing volume; add new ones to its `DATABASES` list in `docker-compose.yml`.
 
 Manual API checks: `api.http` in the repo root (IntelliJ HTTP Client). Add requests for every new endpoint.
 
@@ -122,7 +125,7 @@ docker run --rm -v "$PWD/core/migrations:/migrations:ro" --network educator_defa
 - **API**: all client routes are under `/api/v1` at the gateway. List endpoints use cursor pagination (`?cursor=&limit=`, default 20, max 100) and the envelope `{ "data": [...], "next_cursor": "..." }`.
 - **Sessions** (Core, [ADR-0004](docs/adr/0004-web-frontend.md)): access token = HS256 JWT in the response body (15 min), kept in client memory. Refresh token = random opaque string in the `refresh_token` cookie (`HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth`, 7 days), stored in Redis as `refresh:<sha256>`; consumed with `GETDEL` so it works once. Never put a refresh token in a response body or log line. Refresh consumes the old token only after the new one is saved, so a failed refresh leaves the old cookie valid; a 401 from refresh never touches the cookie (it may be a lost race). Without Redis, login still issues an access token (no cookie), refresh returns 503, and logout clears the cookie but cannot revoke the token, which stays valid until it expires. Not implemented yet: reuse detection (token families), an absolute session limit, revoke-all-sessions per user.
 - **Identity**: services trust the `X-User-ID`, `X-User-Role` and `X-Enrollment-Verified` headers set by the gateway. They do not parse JWTs, except Core's `/auth/validate`. This trust is only safe because the gateway always overwrites or clears these headers before proxying (never forwards client-supplied values), and services are reachable only through the gateway.
-- **Protected routes** (`gateway/nginx.conf`): every route not explicitly public needs a location with `auth_request /_auth/validate`, the two `auth_request_set $auth_user_*` lines and the two `error_page` lines (401 → `@unauthenticated`, 500 → `@auth_unavailable`); copy the `/api/v1/users/` block. Never add `proxy_set_header` inside a proxied route location: it silently discards the server-level headers, including the ones that clear client-supplied identity. Internal auth locations that must set headers (like `/_auth/validate`) re-clear the identity headers themselves. nginx allows one `auth_request` per location, so a route needing a second check (e.g. enrollment, task 014) needs one combined check endpoint. Validation is stateless (no DB hit): a token stays valid until expiry even if the user is deleted or demoted. Services still return 401 if `X-User-ID` is missing.
+- **Protected routes** (`gateway/nginx.conf`): every route not explicitly public needs a location with `auth_request /_auth/validate`, the two `auth_request_set $auth_user_*` lines and the two `error_page` lines (401 → `@unauthenticated`, 500 → `@auth_unavailable`); copy the `/api/v1/users/` block. Never add `proxy_set_header` inside a proxied route location: it silently discards the server-level headers, including the ones that clear client-supplied identity. A prefix that maps to a service root (like `/api/v1/content/` → `content/`) needs a `.../internal/` location returning 404 before it, so `/internal/*` stays unreachable. Internal auth locations that must set headers (like `/_auth/validate`) re-clear the identity headers themselves. nginx allows one `auth_request` per location, so a route needing a second check (e.g. enrollment, task 014) needs one combined check endpoint. Validation is stateless (no DB hit): a token stays valid until expiry even if the user is deleted or demoted. Services still return 401 if `X-User-ID` is missing.
 - **Web UI** (`web/src/`): `api/` holds the fetch wrapper (`client.ts`) and one function per endpoint; pages call those, never `fetch` directly. The access token lives only in `client.ts` memory (never localStorage); requests that need it pass `auth: true`, which on 401 refreshes once (one refresh at a time across tabs) and retries. Errors are `ApiError` with the API's `code` and `fields`. No inline scripts or `style` attributes: the gateway's CSP allows only same-origin scripts and stylesheets. Tests sit next to the code (`*.test.ts(x)`) and stub `fetch` with `src/test/fetch.ts`.
 - **Kafka consumers**: idempotent (upsert by entity ID), at-least-once delivery, poison messages go to a dead-letter topic.
 
@@ -130,7 +133,7 @@ docker run --rm -v "$PWD/core/migrations:/migrations:ro" --network educator_defa
 
 - Table-driven tests.
 - Handlers: `httptest.NewRecorder` / `httptest.NewServer`.
-- Database code: integration tests against real PostgreSQL (preferred tool: `testcontainers-go`; adding it still needs approval).
+- Database code: integration tests against real PostgreSQL via `pkg/testdb` (`testdb.Migrated(t, migrations.FS)`). Each service tests its own schema in `<service>/migrations/migrations_test.go`.
 - Behavior change → add or update tests. Bug fix → reproduce in a failing test first.
 
 ## Prohibitions

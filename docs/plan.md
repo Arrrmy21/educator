@@ -10,7 +10,7 @@
 | 004 | User registration + login + JWT | Core / Go | 003 | done |
 | 005 | Refresh tokens + token lifecycle | Core / Go | 004 | done |
 | 006 | JWT validation + claims injection | Gateway / Nginx | 005 | done |
-| 007 | Content Service scaffolding | Content / Go | 002 | todo |
+| 007 | Content Service scaffolding | Content / Go | 002 | done |
 | 008 | Course CRUD (admin) | Content / Go | 006, 007 | todo |
 | 009 | Lesson CRUD (admin) | Content / Go | 008 | todo |
 | 010 | Course listing + detail (student) | Content / Go | 009 | todo |
@@ -118,13 +118,13 @@
 **Dependencies**: 002
 **Description**: New service: Content. Docker Compose integration, its own PostgreSQL database (content_db), golang-migrate, health/ready endpoints, Nginx routing. No JWT needed yet — just the service skeleton.
 **Acceptance criteria**:
-- [ ] Content Service starts in Docker Compose on port 8082
-- [ ] `GET /api/v1/content/health` returns 200 through gateway
-- [ ] `GET /api/v1/content/ready` checks content_db connectivity
-- [ ] golang-migrate configured with `content/migrations/`
-- [ ] Initial migration creates `courses` table
-- [ ] Nginx routes `/api/v1/content/*` to Content Service
-- [ ] Multi-stage Dockerfile follows the pattern from Task 002
+- [x] Content Service starts in Docker Compose on port 8082
+- [x] `GET /api/v1/content/health` returns 200 through gateway
+- [x] `GET /api/v1/content/ready` checks content_db connectivity
+- [x] golang-migrate configured with `content/migrations/`
+- [x] Initial migration creates `courses` table
+- [x] Nginx routes `/api/v1/content/*` to Content Service
+- [x] Multi-stage Dockerfile follows the pattern from Task 002
 
 ### Task 008: Course CRUD (admin)
 **Service**: Content / Go

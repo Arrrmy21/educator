@@ -19,11 +19,11 @@ import (
 	"educator/core/internal/apierr"
 	"educator/core/internal/auth"
 	"educator/core/internal/config"
-	"educator/core/internal/health"
-	"educator/core/internal/httpx"
-	"educator/core/internal/migrate"
 	"educator/core/internal/user"
 	"educator/core/migrations"
+	"educator/pkg/health"
+	"educator/pkg/httpx"
+	"educator/pkg/migrate"
 )
 
 const (

@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"educator/core/internal/httpx"
 	"educator/core/internal/user"
+	"educator/pkg/httpx"
 )
 
 const (

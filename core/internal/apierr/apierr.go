@@ -7,8 +7,8 @@ import (
 	"net/http"
 
 	"educator/core/internal/auth"
-	"educator/core/internal/httpx"
 	"educator/core/internal/user"
+	"educator/pkg/httpx"
 )
 
 // Map implements httpx.Mapper.

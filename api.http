@@ -8,6 +8,12 @@ GET {{host}}/health
 ### Readiness (postgres required, redis optional)
 GET {{host}}/ready
 
+### Content Service liveness
+GET {{host}}/content/health
+
+### Content Service readiness (content_db required)
+GET {{host}}/content/ready
+
 ### Register — 201
 POST {{host}}/auth/register
 Content-Type: application/json

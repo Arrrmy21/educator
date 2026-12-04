@@ -6,12 +6,13 @@ import (
 	"testing"
 	"time"
 
-	"educator/core/internal/testdb"
 	"educator/core/internal/user"
+	"educator/core/migrations"
+	"educator/pkg/testdb"
 )
 
 func TestRepository(t *testing.T) {
-	repo := user.NewRepository(testdb.Migrated(t))
+	repo := user.NewRepository(testdb.Migrated(t, migrations.FS))
 	ctx := context.Background()
 
 	created, err := repo.Create(ctx, "alice@example.com", "hash-1", user.RoleStudent)

@@ -4,4 +4,5 @@ use (
 	./content
 	./core
 	./media
+	./pkg
 )

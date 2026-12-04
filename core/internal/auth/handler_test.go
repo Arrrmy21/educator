@@ -16,8 +16,8 @@ import (
 
 	"educator/core/internal/apierr"
 	"educator/core/internal/auth"
-	"educator/core/internal/httpx"
 	"educator/core/internal/user"
+	"educator/pkg/httpx"
 )
 
 var secret = []byte("test-secret-that-is-at-least-32-bytes-long")
