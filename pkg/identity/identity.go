@@ -1,5 +1,6 @@
 // Package identity reads the caller's identity from the headers the gateway sets after
-// validating the access token (X-User-ID, X-User-Role). Services trust these headers
+// validating the access token (X-User-ID, X-User-Role) and, on enrollment-restricted
+// routes, checking enrollment (X-Enrollment-Verified). Services trust these headers
 // only because the gateway always overwrites or clears them; see AGENTS.md.
 package identity
 
@@ -35,6 +36,7 @@ func fromRequest(r *http.Request) (Identity, bool) {
 var (
 	errUnauthenticated = &httpx.Problem{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "missing or invalid access token"}
 	errForbidden       = &httpx.Problem{Status: http.StatusForbidden, Code: "forbidden", Message: "this action requires the admin role"}
+	errNotEnrolled     = &httpx.Problem{Status: http.StatusForbidden, Code: "not_enrolled", Message: "this content requires enrollment in the course"}
 )
 
 // RequireUser rejects requests without a user (401) and stores the identity in the
@@ -55,6 +57,19 @@ func RequireAdmin(resp httpx.Responder, next http.HandlerFunc) http.HandlerFunc 
 	return RequireUser(resp, func(w http.ResponseWriter, r *http.Request) {
 		if id, _ := FromContext(r.Context()); id.Role != RoleAdmin {
 			resp.Error(w, r, errForbidden)
+			return
+		}
+		next(w, r)
+	})
+}
+
+// RequireEnrollment is RequireUser plus a 403 unless the gateway verified that the caller
+// is enrolled in the course named by the request path (X-Enrollment-Verified: true).
+// Admins get no bypass: they see what students see.
+func RequireEnrollment(resp httpx.Responder, next http.HandlerFunc) http.HandlerFunc {
+	return RequireUser(resp, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Enrollment-Verified") != "true" {
+			resp.Error(w, r, errNotEnrolled)
 			return
 		}
 		next(w, r)

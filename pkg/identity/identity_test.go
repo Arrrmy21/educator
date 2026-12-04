@@ -25,16 +25,21 @@ func TestRequire(t *testing.T) {
 		wrap       func(httpx.Responder, http.HandlerFunc) http.HandlerFunc
 		userID     string
 		role       string
+		enrolled   string
 		wantStatus int
 		wantCode   string
 	}{
-		{"user: any role passes", identity.RequireUser, "u1", "student", http.StatusNoContent, ""},
-		{"user: missing ID", identity.RequireUser, "", "admin", http.StatusUnauthorized, "unauthenticated"},
-		{"admin: admin passes", identity.RequireAdmin, "u1", "admin", http.StatusNoContent, ""},
-		{"admin: student rejected", identity.RequireAdmin, "u1", "student", http.StatusForbidden, "forbidden"},
-		{"admin: missing role rejected", identity.RequireAdmin, "u1", "", http.StatusForbidden, "forbidden"},
-		{"admin: role is case-sensitive", identity.RequireAdmin, "u1", "Admin", http.StatusForbidden, "forbidden"},
-		{"admin: missing ID is 401, not 403", identity.RequireAdmin, "", "admin", http.StatusUnauthorized, "unauthenticated"},
+		{"user: any role passes", identity.RequireUser, "u1", "student", "", http.StatusNoContent, ""},
+		{"user: missing ID", identity.RequireUser, "", "admin", "", http.StatusUnauthorized, "unauthenticated"},
+		{"admin: admin passes", identity.RequireAdmin, "u1", "admin", "", http.StatusNoContent, ""},
+		{"admin: student rejected", identity.RequireAdmin, "u1", "student", "", http.StatusForbidden, "forbidden"},
+		{"admin: missing role rejected", identity.RequireAdmin, "u1", "", "", http.StatusForbidden, "forbidden"},
+		{"admin: role is case-sensitive", identity.RequireAdmin, "u1", "Admin", "", http.StatusForbidden, "forbidden"},
+		{"admin: missing ID is 401, not 403", identity.RequireAdmin, "", "admin", "", http.StatusUnauthorized, "unauthenticated"},
+		{"enrollment: verified passes", identity.RequireEnrollment, "u1", "student", "true", http.StatusNoContent, ""},
+		{"enrollment: admin needs it too", identity.RequireEnrollment, "u1", "admin", "", http.StatusForbidden, "not_enrolled"},
+		{"enrollment: any other value rejected", identity.RequireEnrollment, "u1", "student", "1", http.StatusForbidden, "not_enrolled"},
+		{"enrollment: missing ID is 401, not 403", identity.RequireEnrollment, "", "student", "true", http.StatusUnauthorized, "unauthenticated"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -45,6 +50,9 @@ func TestRequire(t *testing.T) {
 			}
 			if tt.role != "" {
 				req.Header.Set("X-User-Role", tt.role)
+			}
+			if tt.enrolled != "" {
+				req.Header.Set("X-Enrollment-Verified", tt.enrolled)
 			}
 			rec := httptest.NewRecorder()
 			tt.wrap(resp, ok)(rec, req)

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 
+	"educator/content/internal/catalog"
 	"educator/content/internal/course"
 	"educator/content/internal/lesson"
 	"educator/pkg/httpx"
@@ -18,7 +19,9 @@ func Map(err error) (*httpx.Problem, bool) {
 	switch {
 	case errors.As(err, &ve):
 		return &httpx.Problem{Status: http.StatusBadRequest, Code: "validation_failed", Message: "request validation failed", Fields: ve.Fields}, true
-	case errors.Is(err, course.ErrNotFound), errors.Is(err, lesson.ErrCourseNotFound):
+	case errors.Is(err, catalog.ErrInvalidCursor):
+		return &httpx.Problem{Status: http.StatusBadRequest, Code: "validation_failed", Message: "request validation failed", Fields: map[string]string{"cursor": "is invalid"}}, true
+	case errors.Is(err, course.ErrNotFound), errors.Is(err, lesson.ErrCourseNotFound), errors.Is(err, catalog.ErrNotFound):
 		return &httpx.Problem{Status: http.StatusNotFound, Code: "course_not_found", Message: "course not found"}, true
 	case errors.Is(err, lesson.ErrNotFound):
 		return &httpx.Problem{Status: http.StatusNotFound, Code: "lesson_not_found", Message: "lesson not found"}, true

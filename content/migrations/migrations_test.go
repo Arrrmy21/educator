@@ -97,6 +97,16 @@ func TestCoursesMigration(t *testing.T) {
 		}
 	})
 
+	t.Run("catalog index", func(t *testing.T) {
+		var exists bool
+		if err := pool.QueryRow(ctx, `SELECT to_regclass('public.courses_catalog_idx') IS NOT NULL`).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		if !exists {
+			t.Error("courses_catalog_idx missing")
+		}
+	})
+
 	if err := migrate.Down(ctx, dsn, migrations.FS); err != nil { // reverts every migration, newest first
 		t.Fatalf("Down: %v", err)
 	}

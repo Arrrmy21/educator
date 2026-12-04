@@ -141,6 +141,30 @@ Content-Type: application/json
 
 {"title": "Installing Go", "content": "Download the installer from go.dev", "sort_order": 1, "status": "published"}
 
+### ---- Catalog (any logged-in user; run the publish requests above first) ----
+
+### List published courses — 200 {"data": [...], "next_cursor": "..." | null}; saves the cursor
+GET {{host}}/content/courses?limit=1
+Authorization: Bearer {{access_token}}
+
+> {% client.global.set("next_cursor", response.body.next_cursor || ""); %}
+
+### Next page of the list — 200
+GET {{host}}/content/courses?limit=1&cursor={{next_cursor}}
+Authorization: Bearer {{access_token}}
+
+### List with limit above 100 — 400 validation_failed
+GET {{host}}/content/courses?limit=101
+Authorization: Bearer {{access_token}}
+
+### Course preview: lesson titles and count, no bodies — 200 (404 course_not_found for drafts)
+GET {{host}}/content/courses/{{course_id}}
+Authorization: Bearer {{access_token}}
+
+### Full course content — 403 not_enrolled until the gateway enrollment check (task 014)
+GET {{host}}/content/courses/{{course_id}}/content
+Authorization: Bearer {{access_token}}
+
 ### Delete lesson (soft delete) — 204
 DELETE {{host}}/content/lessons/{{lesson_id}}
 Authorization: Bearer {{access_token}}

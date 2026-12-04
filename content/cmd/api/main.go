@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"educator/content/internal/apierr"
+	"educator/content/internal/catalog"
 	"educator/content/internal/config"
 	"educator/content/internal/course"
 	"educator/content/internal/lesson"
@@ -67,6 +68,7 @@ func run(log *slog.Logger) error {
 	resp := httpx.NewResponder(apierr.Map, log)
 	course.NewHandler(course.NewService(course.NewRepository(db)), resp).Register(mux)
 	lesson.NewHandler(lesson.NewService(lesson.NewRepository(db)), resp).Register(mux)
+	catalog.NewHandler(catalog.NewService(catalog.NewRepository(db)), resp).Register(mux)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

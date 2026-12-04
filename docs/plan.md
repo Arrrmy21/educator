@@ -13,7 +13,7 @@
 | 007 | Content Service scaffolding | Content / Go | 002 | done |
 | 008 | Course CRUD (admin) | Content / Go | 006, 007 | done |
 | 009 | Lesson CRUD (admin) | Content / Go | 008 | done |
-| 010 | Course listing + detail (student) | Content / Go | 009 | todo |
+| 010 | Course listing + detail (student) | Content / Go | 009 | done |
 | 011 | Enrollment | Content / Go | 010 | todo |
 | 012 | Kafka infrastructure | Infra | 002 | todo |
 | 013a | Cross-service events: enrollment + publish | Core + Content / Go | 011, 012 | todo |
@@ -154,12 +154,12 @@
 **Dependencies**: 009
 **Description**: Student-facing read endpoints with cursor-based pagination. Course detail split into public preview and enrolled-only full content.
 **Acceptance criteria**:
-- [ ] `GET /courses` returns published courses, paginated (cursor + limit)
-- [ ] `GET /courses/:id` returns course preview (title, description, lesson titles, lesson count) — any authenticated user
-- [ ] `GET /courses/:id/content` returns full content (lesson bodies, media links) — enrolled only
-- [ ] Response envelope: `{ "data": [...], "next_cursor": "..." }`
-- [ ] Draft courses not visible to students
-- [ ] Pagination defaults: limit=20, max=100
+- [x] `GET /courses` returns published courses, paginated (cursor + limit)
+- [x] `GET /courses/:id` returns course preview (title, description, lesson titles, lesson count) — any authenticated user
+- [x] `GET /courses/:id/content` returns full content (lesson bodies, media links) — enrolled only. Media links are deferred to task 019b (`lesson_media`); until task 014 the gateway clears `X-Enrollment-Verified`, so it returns 403
+- [x] Response envelope: `{ "data": [...], "next_cursor": "..." }`
+- [x] Draft courses not visible to students
+- [x] Pagination defaults: limit=20, max=100
 
 ### Task 011: Enrollment
 **Service**: Content / Go
