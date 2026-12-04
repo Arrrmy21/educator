@@ -5,7 +5,7 @@
 | ID | Title | Service/Language | Dependencies | Status |
 |----|-------|-----------------|--------------|--------|
 | 001 | Repo setup: AGENTS.md and CLAUDE.md | — | — | done |
-| 002 | Walking skeleton | Core / Go | 001 | todo |
+| 002 | Walking skeleton | Core / Go | 001 | done |
 | 003 | Database migrations setup | Core / Go | 002 | todo |
 | 004 | User registration + login + JWT | Core / Go | 003 | todo |
 | 005 | Refresh tokens + token lifecycle | Core / Go | 004 | todo |
@@ -51,15 +51,15 @@
 **Dependencies**: 001
 **Description**: Minimal end-to-end: Docker Compose with Nginx gateway, Core Service (health endpoint), PostgreSQL, Redis. One HTTP request goes through the gateway to the service and back. Establishes the Dockerfile pattern (multi-stage build) and config loading used by all services.
 **Acceptance criteria**:
-- [ ] `docker-compose up` starts Nginx, Core Service, PostgreSQL, Redis
-- [ ] `GET /api/v1/health` returns 200 through Nginx → Core Service
-- [ ] `GET /api/v1/ready` checks DB and Redis connectivity
-- [ ] Core Service reads config from environment variables
-- [ ] Graceful shutdown on SIGTERM
-- [ ] Multi-stage Dockerfile for Core Service
-- [ ] Nginx configured with CORS headers (allow all origins for dev)
-- [ ] HTTP router: `net/http` stdlib (or chi — decide in AGENTS.md)
-- [ ] Rate limiting on auth endpoints (`limit_req_zone` in Nginx)
+- [x] `docker-compose up` starts Nginx, Core Service, PostgreSQL, Redis
+- [x] `GET /api/v1/health` returns 200 through Nginx → Core Service
+- [x] `GET /api/v1/ready` checks DB and Redis connectivity
+- [x] Core Service reads config from environment variables
+- [x] Graceful shutdown on SIGTERM
+- [x] Multi-stage Dockerfile for Core Service
+- [x] Nginx configured with CORS headers (allow all origins for dev)
+- [x] HTTP router: `net/http` stdlib (or chi — decide in AGENTS.md)
+- [x] Rate limiting on auth endpoints (`limit_req_zone` in Nginx)
 
 ### Task 003: Database migrations setup
 **Service**: Core / Go

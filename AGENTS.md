@@ -54,7 +54,21 @@ goimports -w core content media
 (cd <service> && go mod tidy)
 ```
 
+On Windows without a C compiler, run race tests in a container instead:
+`docker run --rm -v "$PWD/<service>:/src" -v educator-gomod:/go/pkg/mod -w /src golang:1.27.4 go test -race -count=1 ./...`
+
 Tools: `go install golang.org/x/tools/cmd/goimports@latest`, `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest`.
+
+## Run Locally
+
+```bash
+cp .env.example .env                 # then set real values; .env is gitignored
+docker compose up -d --build         # gateway on http://localhost:8080
+curl localhost:8080/api/v1/health
+docker compose down                  # add -v to also drop the postgres volume
+```
+
+Only the gateway publishes a port. Postgres init scripts in `deploy/postgres/init/` run only when the volume is first created.
 
 ## Conventions
 

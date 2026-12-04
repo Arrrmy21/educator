@@ -1,0 +1,90 @@
+package config
+
+import (
+	"maps"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestLoad(t *testing.T) {
+	required := map[string]string{
+		"DATABASE_URL": "postgres://u:p@db:5432/core_db",
+		"REDIS_ADDR":   "redis:6379",
+	}
+
+	tests := []struct {
+		name    string
+		env     map[string]string
+		want    Config
+		wantErr string
+	}{
+		{
+			name: "defaults applied",
+			env:  required,
+			want: Config{
+				HTTPAddr:        ":8081",
+				DatabaseURL:     "postgres://u:p@db:5432/core_db",
+				RedisAddr:       "redis:6379",
+				ShutdownTimeout: 10 * time.Second,
+			},
+		},
+		{
+			name: "overrides",
+			env: merge(required, map[string]string{
+				"HTTP_ADDR":        ":9000",
+				"SHUTDOWN_TIMEOUT": "3s",
+			}),
+			want: Config{
+				HTTPAddr:        ":9000",
+				DatabaseURL:     "postgres://u:p@db:5432/core_db",
+				RedisAddr:       "redis:6379",
+				ShutdownTimeout: 3 * time.Second,
+			},
+		},
+		{
+			name:    "all required missing",
+			env:     map[string]string{},
+			wantErr: "DATABASE_URL, REDIS_ADDR",
+		},
+		{
+			name:    "one required missing",
+			env:     map[string]string{"DATABASE_URL": "postgres://x"},
+			wantErr: "missing required environment variables: REDIS_ADDR",
+		},
+		{
+			name:    "invalid shutdown timeout",
+			env:     merge(required, map[string]string{"SHUTDOWN_TIMEOUT": "soon"}),
+			wantErr: "parse SHUTDOWN_TIMEOUT",
+		},
+		{
+			name:    "non-positive shutdown timeout",
+			env:     merge(required, map[string]string{"SHUTDOWN_TIMEOUT": "0s"}),
+			wantErr: "SHUTDOWN_TIMEOUT must be positive",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Load(func(k string) string { return tt.env[k] })
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Load() error = %v, want containing %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() unexpected error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("Load() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func merge(a, b map[string]string) map[string]string {
+	out := maps.Clone(a)
+	maps.Copy(out, b)
+	return out
+}

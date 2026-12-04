@@ -1,0 +1,60 @@
+// Package config loads Core Service settings from environment variables.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Config holds all settings the Core Service needs at startup.
+type Config struct {
+	HTTPAddr        string
+	DatabaseURL     string
+	RedisAddr       string
+	ShutdownTimeout time.Duration
+}
+
+const (
+	defaultHTTPAddr        = ":8081"
+	defaultShutdownTimeout = 10 * time.Second
+)
+
+// Load reads the configuration using getenv (os.Getenv in production),
+// so tests can supply values without mutating the process environment.
+func Load(getenv func(string) string) (Config, error) {
+	cfg := Config{
+		HTTPAddr:        getenv("HTTP_ADDR"),
+		DatabaseURL:     getenv("DATABASE_URL"),
+		RedisAddr:       getenv("REDIS_ADDR"),
+		ShutdownTimeout: defaultShutdownTimeout,
+	}
+	if cfg.HTTPAddr == "" {
+		cfg.HTTPAddr = defaultHTTPAddr
+	}
+
+	var missing []string
+	if cfg.DatabaseURL == "" {
+		missing = append(missing, "DATABASE_URL")
+	}
+	if cfg.RedisAddr == "" {
+		missing = append(missing, "REDIS_ADDR")
+	}
+	if len(missing) > 0 {
+		return Config{}, fmt.Errorf("missing required environment variables: %s", strings.Join(missing, ", "))
+	}
+
+	if raw := getenv("SHUTDOWN_TIMEOUT"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("parse SHUTDOWN_TIMEOUT: %w", err)
+		}
+		if d <= 0 {
+			return Config{}, errors.New("SHUTDOWN_TIMEOUT must be positive")
+		}
+		cfg.ShutdownTimeout = d
+	}
+
+	return cfg, nil
+}

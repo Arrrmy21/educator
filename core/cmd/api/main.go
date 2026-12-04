@@ -1,5 +1,119 @@
 // Command api runs the Core Service: auth, users and progress tracking.
 package main
 
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+
+	"educator/core/internal/config"
+	"educator/core/internal/health"
+)
+
+const (
+	startupPingTimeout = 5 * time.Second
+	readyCheckTimeout  = 2 * time.Second
+)
+
 func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := run(log); err != nil {
+		log.Error("core service stopped with error", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return fmt.Errorf("create postgres pool: %w", err)
+	}
+	defer db.Close()
+
+	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr})
+	defer func() {
+		if err := rdb.Close(); err != nil {
+			log.Warn("close redis client", "error", err)
+		}
+	}()
+
+	required := map[string]health.Checker{"postgres": db}
+	// Redis is a cache: per docs/architecture.md the service keeps running without it.
+	optional := map[string]health.Checker{
+		"redis": health.CheckerFunc(func(ctx context.Context) error { return rdb.Ping(ctx).Err() }),
+	}
+	if err := pingAll(ctx, required); err != nil {
+		return err
+	}
+	if err := pingAll(ctx, optional); err != nil {
+		log.Warn("starting without optional dependency", "error", err)
+	}
+
+	mux := http.NewServeMux()
+	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)
+
+	srv := &http.Server{
+		Addr:              cfg.HTTPAddr,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		log.Info("core service listening", "addr", cfg.HTTPAddr)
+		serveErr <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serveErr:
+		return fmt.Errorf("http server: %w", err)
+	case <-ctx.Done():
+	}
+	// Restore default signal handling so a second Ctrl+C kills the process immediately.
+	stop()
+
+	log.Info("shutting down", "timeout", cfg.ShutdownTimeout.String())
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("graceful shutdown: %w", err)
+	}
+	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return fmt.Errorf("http server: %w", err)
+	}
+	log.Info("core service stopped")
+	return nil
+}
+
+// pingAll fails startup early when a dependency is unreachable, so a
+// misconfigured container exits instead of serving 503s forever.
+func pingAll(ctx context.Context, checks map[string]health.Checker) error {
+	ctx, cancel := context.WithTimeout(ctx, startupPingTimeout)
+	defer cancel()
+	for name, c := range checks {
+		if err := c.Ping(ctx); err != nil {
+			return fmt.Errorf("ping %s: %w", name, err)
+		}
+	}
+	return nil
 }
