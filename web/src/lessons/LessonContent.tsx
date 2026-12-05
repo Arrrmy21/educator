@@ -1,4 +1,5 @@
-import { parseLesson } from './format'
+import { isMediaSource, parseLesson } from './format'
+import { MediaImage } from './MediaImage'
 
 export function LessonContent({ content }: { content: string }) {
   const blocks = parseLesson(content)
@@ -10,7 +11,11 @@ export function LessonContent({ content }: { content: string }) {
           case 'heading':
             return b.level === 2 ? <h2 key={i}>{b.text}</h2> : <h3 key={i}>{b.text}</h3>
           case 'image':
-            return <img key={i} src={b.src} alt={b.alt} loading="lazy" />
+            return isMediaSource(b.src) ? (
+              <MediaImage key={i} src={b.src} alt={b.alt} />
+            ) : (
+              <img key={i} src={b.src} alt={b.alt} loading="lazy" />
+            )
           case 'paragraph':
             return <p key={i}>{b.text}</p>
         }

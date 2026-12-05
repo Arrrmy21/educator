@@ -113,10 +113,24 @@ interface RequestOptions {
   body?: unknown
   /** Send the access token, and on 401 refresh once and retry. */
   auth?: boolean
+  signal?: AbortSignal
 }
 
-export async function apiRequest<T>(path: string, { method = 'GET', body, auth = false }: RequestOptions = {}): Promise<T> {
-  const send = (token: string | null) => {
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const res = await send(path, options)
+  if (res.status === 204) return undefined as T
+  return (await res.json()) as T
+}
+
+/** Fetches a binary resource, such as a media image, with the access token. */
+export async function apiBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  const res = await send(path, { auth: true, signal })
+  return res.blob()
+}
+
+/** Sends the request and returns the successful response; throws ApiError otherwise. */
+async function send(path: string, { method = 'GET', body, auth = false, signal }: RequestOptions): Promise<Response> {
+  const attempt = (token: string | null) => {
     const headers: Record<string, string> = {}
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     if (auth && token) headers.Authorization = `Bearer ${token}`
@@ -124,11 +138,12 @@ export async function apiRequest<T>(path: string, { method = 'GET', body, auth =
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal,
     })
   }
 
   const sentWith = accessToken
-  let res = await send(sentWith)
+  let res = await attempt(sentWith)
   if (auth && res.status === 401) {
     // Another request may have renewed the token while this one was in flight.
     const renewed = accessToken !== null && accessToken !== sentWith ? true : await refreshSession()
@@ -136,15 +151,14 @@ export async function apiRequest<T>(path: string, { method = 'GET', body, auth =
       sessionExpired()
       throw await toApiError(res)
     }
-    res = await send(accessToken)
+    res = await attempt(accessToken)
     if (res.status === 401) {
       // A token fresh from refresh was rejected; stop instead of refreshing in a loop.
       sessionExpired()
     }
   }
   if (!res.ok) throw await toApiError(res)
-  if (res.status === 204) return undefined as T
-  return (await res.json()) as T
+  return res
 }
 
 interface ErrorBody {

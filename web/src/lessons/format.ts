@@ -7,6 +7,8 @@
 // gateway's CSP blocks other origins anyway, and this keeps lessons from leaking
 // readers' requests to third parties.
 
+import { API_BASE } from '../api/client'
+
 export type Block =
   | { kind: 'heading'; level: 2 | 3; text: string }
   | { kind: 'image'; alt: string; src: string }
@@ -17,6 +19,17 @@ const IMAGE = /^!\[([^\]]*)\]\(([^)\s]+)\)$/
 /** Whether src is a same-origin absolute path (not "//host" or a scheme). */
 export function isSafeImageSource(src: string): boolean {
   return src.startsWith('/') && !src.startsWith('//') && !src.includes('\\')
+}
+
+const MEDIA_IMAGE = new RegExp(`^${API_BASE}/media/[0-9a-fA-F-]+/thumbnail$`)
+
+/**
+ * Whether src is a Media Service image, which needs the access token (ADR-0006). Only
+ * the exact form the editor inserts qualifies, so a crafted path such as
+ * "/api/v1/media/../users/me" never receives the token.
+ */
+export function isMediaSource(src: string): boolean {
+  return MEDIA_IMAGE.test(src)
 }
 
 export function parseLesson(content: string): Block[] {

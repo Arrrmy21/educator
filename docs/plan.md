@@ -39,7 +39,7 @@
 | 030 | Lesson media links | Content / Go | 019b, 029 | done |
 | 031 | Web UI: admin course and lesson editor | Web / React | 025, 029 | todo |
 | 032 | Web UI: admin media upload | Web / React | 031, 018, 030 | todo |
-| 033 | Web UI: authenticated media images | Web / React + Gateway | 026, 020 | todo |
+| 033 | Web UI: authenticated media images | Web / React + Gateway | 026, 020 | done |
 
 **Parallelism**: Tasks 007 (Content scaffolding), 012 (Kafka), 022 (observability), 023a (logging), and 024 (CI/CD) can all start as soon as 002 is done. Auth chain (003–006) and Content chain (007–011) run in parallel, merging at 008 when admin endpoints need JWT. Web UI tasks (025–028, [ADR-0004](adr/0004-web-frontend.md)) each follow the API they consume; 025 is the first browser-testable milestone. Admin pages (029–033, [ADR-0006](adr/0006-admin-web-pages.md)): 029 and 031 can start now, so course and lesson editing works in the browser before any media task; 032 waits for the media pipeline (019b → 030).
 
@@ -453,8 +453,8 @@
 **Dependencies**: 026, 020
 **Description**: Media images need the access token, which `<img>` cannot send ([ADR-0006](adr/0006-admin-web-pages.md)). The lesson renderer fetches them with the token and shows blob URLs.
 **Acceptance criteria**:
-- [ ] `LessonContent` loads `/api/v1/media/...` image sources through the API client (token, refresh on 401) and renders them via `URL.createObjectURL`; other same-origin paths stay plain `<img>`
-- [ ] Blob URLs are revoked when the image leaves the page
-- [ ] Loading placeholder and an alt-text fallback when an image fails
-- [ ] Gateway CSP allows `img-src 'self' data: blob:`; nothing else is loosened
-- [ ] Tests with the `fetch` stub
+- [x] `LessonContent` loads `/api/v1/media/...` image sources through the API client (token, refresh on 401) and renders them via `URL.createObjectURL`; other same-origin paths stay plain `<img>`
+- [x] Blob URLs are revoked when the image leaves the page
+- [x] Loading placeholder and an alt-text fallback when an image fails
+- [x] Gateway CSP allows `img-src 'self' data: blob:`; nothing else is loosened
+- [x] Tests with the `fetch` stub

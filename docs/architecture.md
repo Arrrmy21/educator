@@ -175,7 +175,7 @@ All list endpoints use cursor-based pagination: `?cursor=<opaque>&limit=<n>` (de
 | GET | /health | no | Liveness check |
 | GET | /ready | no | Readiness check (DB, Kafka connectivity) |
 
-**Lesson content** is plain text with a small Markdown-like subset, rendered by the web UI (`web/src/lessons/format.ts`). Blocks are separated by blank lines: `# Heading`, `## Subheading`, `![alt](/path)` on its own line for an image, and anything else is a paragraph. Nothing is rendered as HTML. Image sources must be same-origin paths (the gateway's CSP allows `img-src 'self'` only); other sources are shown as text. Media images (`/api/v1/media/...`) need the access token, so the renderer will fetch them with it and show blob URLs (task 033, [ADR-0006](adr/0006-admin-web-pages.md)).
+**Lesson content** is plain text with a small Markdown-like subset, rendered by the web UI (`web/src/lessons/format.ts`). Blocks are separated by blank lines: `# Heading`, `## Subheading`, `![alt](/path)` on its own line for an image, and anything else is a paragraph. Nothing is rendered as HTML. Image sources must be same-origin paths (the gateway's CSP allows `img-src 'self' data: blob:`); other sources are shown as text. Media images (`/api/v1/media/{id}/thumbnail`) need the access token, so the renderer fetches them through the API client and shows blob URLs, revoked when the image leaves the page ([ADR-0006](adr/0006-admin-web-pages.md)).
 
 ### Media Service (`:8083`)
 

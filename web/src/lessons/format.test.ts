@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isSafeImageSource, parseLesson } from './format'
+import { isMediaSource, isSafeImageSource, parseLesson } from './format'
 
 describe('parseLesson', () => {
   it('splits blocks on blank lines', () => {
@@ -47,5 +47,22 @@ describe('isSafeImageSource', () => {
     ['x.png', false],
   ])('%s → %s', (src, want) => {
     expect(isSafeImageSource(src)).toBe(want)
+  })
+})
+
+describe('isMediaSource', () => {
+  it.each([
+    ['/api/v1/media/0193abcd-1234-7abc-9def-0123456789ab/thumbnail', true],
+    ['/api/v1/media/0193ABCD-1234-7ABC-9DEF-0123456789AB/thumbnail', true],
+    ['/api/v1/media/x', false],
+    ['/api/v1/media/../users/me', false],
+    ['/api/v1/media/0193abcd/../../users/me/thumbnail', false],
+    ['/api/v1/media/0193abcd/thumbnail?x=1', false],
+    ['/api/v1/media/0193abcd/thumbnail/extra', false],
+    ['/api/v1/mediax/x', false],
+    ['/api/v1/users/me', false],
+    ['/media/x.png', false],
+  ])('%s → %s', (src, want) => {
+    expect(isMediaSource(src)).toBe(want)
   })
 })

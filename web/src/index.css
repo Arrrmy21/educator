@@ -320,6 +320,16 @@ button.inline {
   border-radius: 0.4rem;
 }
 
+.media-image-placeholder,
+.media-image-fallback {
+  margin: 1rem 0;
+  padding: 2rem 1rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.4rem;
+  color: var(--muted);
+  text-align: center;
+}
+
 .pager {
   display: flex;
   justify-content: space-between;
