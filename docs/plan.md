@@ -26,7 +26,7 @@
 | 019a | HLS transcoding: ffmpeg + local | Media / Go | 018 | done |
 | 019b | HLS async pipeline: Kafka + MinIO | Media / Go | 019a | done |
 | 020 | HLS streaming + enrollment check | Media / Go | 019b, 014 | done |
-| 021 | Nginx response caching for media | Gateway / Nginx | 020 | todo |
+| 021 | Nginx response caching for media | Gateway / Nginx | 020 | done |
 | 022 | Observability stack | Infra | 002 | todo |
 | 023a | Structured logging (slog) | All / Go | 002 | todo |
 | 023b | Metrics + tracing + Grafana dashboard | All / Go | 022, 023a | todo |
@@ -305,11 +305,11 @@
 **Dependencies**: 020
 **Description**: Configure Nginx proxy cache for HLS segments and thumbnails.
 **Acceptance criteria**:
-- [ ] Nginx caches HLS `.ts` segment responses
-- [ ] Nginx caches thumbnail responses
-- [ ] Cache respects `Cache-Control` headers from Media Service
-- [ ] Cache hit ratio measurable via Nginx logs or headers
-- [ ] Playlists (`.m3u8`) not cached (or short TTL) to allow updates
+- [x] Nginx caches HLS `.ts` segment responses
+- [x] Nginx caches thumbnail responses
+- [x] Cache follows Media's caching headers: `X-Accel-Expires` (Media marks responses `Cache-Control: private` so no cache outside the gateway stores them)
+- [x] Cache hit ratio measurable via Nginx logs or headers
+- [x] Playlists (`.m3u8`) not cached (or short TTL) to allow updates
 
 ### Task 022: Observability stack
 **Service**: Infra
