@@ -23,7 +23,7 @@
 | 016 | Course completion | Core / Go | 015, 013a | done |
 | 017 | Media Service scaffolding + MinIO | Media / Go | 006, 012 | done |
 | 018 | File upload | Media / Go | 017 | done |
-| 019a | HLS transcoding: ffmpeg + local | Media / Go | 018 | todo |
+| 019a | HLS transcoding: ffmpeg + local | Media / Go | 018 | done |
 | 019b | HLS async pipeline: Kafka + MinIO | Media / Go | 019a | todo |
 | 020 | HLS streaming + enrollment check | Media / Go | 019b, 014 | todo |
 | 021 | Nginx response caching for media | Gateway / Nginx | 020 | todo |
@@ -271,12 +271,12 @@
 **Dependencies**: 018
 **Description**: Integrate ffmpeg for video-to-HLS transcoding. Test locally: given a video file, produce `.m3u8` playlist + `.ts` segments and store in MinIO.
 **Acceptance criteria**:
-- [ ] ffmpeg available in Media Service Docker image
-- [ ] Go function: takes video from MinIO, runs ffmpeg, outputs HLS segments
-- [ ] HLS segments (6s each) stored in MinIO under `media/{id}/`
-- [ ] `.m3u8` playlist generated and stored in MinIO
-- [ ] On failure, media status set to `failed` in media_db
-- [ ] Unit/integration test with a sample video file
+- [x] ffmpeg available in Media Service Docker image
+- [x] Go function: takes video from MinIO, runs ffmpeg, outputs HLS segments
+- [x] HLS segments (6s each) stored in MinIO under `media/{id}/`
+- [x] `.m3u8` playlist generated and stored in MinIO
+- [x] On failure, media status set to `failed` in media_db
+- [x] Unit/integration test with a sample video file
 
 ### Task 019b: HLS async pipeline — Kafka trigger
 **Service**: Media / Go

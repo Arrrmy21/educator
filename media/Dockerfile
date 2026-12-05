@@ -8,7 +8,11 @@ COPY pkg/ /src/pkg/
 COPY media/ ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api
 
-FROM gcr.io/distroless/static-debian12:nonroot
+# Not distroless like the other services: transcoding runs the ffmpeg binary
+# (with libx264), which Alpine packages.
+FROM alpine:3.25
+RUN apk add --no-cache ffmpeg && adduser -D -H -u 65532 nonroot
 COPY --from=build /out/api /api
+USER nonroot
 EXPOSE 8083
 ENTRYPOINT ["/api"]

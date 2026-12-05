@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -94,6 +96,26 @@ func TestStore(t *testing.T) {
 		}
 		if objectExists(t, cfg, "a/original.png") {
 			t.Error("object still present after Remove")
+		}
+	})
+
+	t.Run("upload file and download", func(t *testing.T) {
+		dir := t.TempDir()
+		src, dst := filepath.Join(dir, "src.ts"), filepath.Join(dir, "dst.ts")
+		if err := os.WriteFile(src, []byte("segment bytes"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.UploadFile(ctx, "c/hls/seg_00000.ts", src, "video/mp2t"); err != nil {
+			t.Fatalf("UploadFile: %v", err)
+		}
+		if err := store.Download(ctx, "c/hls/seg_00000.ts", dst); err != nil {
+			t.Fatalf("Download: %v", err)
+		}
+		if got, err := os.ReadFile(dst); err != nil || string(got) != "segment bytes" {
+			t.Errorf("downloaded %q, err = %v; want the uploaded bytes", got, err)
+		}
+		if err := store.Download(ctx, "c/missing", dst); !errors.Is(err, storage.ErrNotFound) {
+			t.Errorf("Download of a missing object: err = %v, want ErrNotFound", err)
 		}
 	})
 

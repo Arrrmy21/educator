@@ -95,3 +95,26 @@ func (s *Store) Remove(ctx context.Context, key string) error {
 	}
 	return nil
 }
+
+// ErrNotFound means the object does not exist.
+var ErrNotFound = errors.New("storage: object not found")
+
+// Download writes the object key to the file at path, replacing it. A missing object
+// is ErrNotFound.
+func (s *Store) Download(ctx context.Context, key, path string) error {
+	if err := s.client.FGetObject(ctx, s.bucket, key, path, minio.GetObjectOptions{}); err != nil {
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+			return fmt.Errorf("storage: download %q: %w", key, ErrNotFound)
+		}
+		return fmt.Errorf("storage: download %q: %w", key, err)
+	}
+	return nil
+}
+
+// UploadFile stores the file at path as the object key.
+func (s *Store) UploadFile(ctx context.Context, key, path, contentType string) error {
+	if _, err := s.client.FPutObject(ctx, s.bucket, key, path, minio.PutObjectOptions{ContentType: contentType, PartSize: partSize}); err != nil {
+		return fmt.Errorf("storage: upload %q: %w", key, err)
+	}
+	return nil
+}

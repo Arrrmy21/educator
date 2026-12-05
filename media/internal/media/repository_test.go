@@ -2,6 +2,7 @@ package media_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -46,5 +47,32 @@ func TestRepositoryCreate(t *testing.T) {
 
 	if _, err := repo.Create(ctx, in); err == nil {
 		t.Error("Create with a duplicate ID: want error")
+	}
+
+	fetched, err := repo.Get(ctx, in.ID)
+	if err != nil || fetched != got {
+		t.Errorf("Get = %+v, %v; want %+v", fetched, err, got)
+	}
+	for _, id := range []string{"019aee5e-0000-7000-8000-00000000ffff", "not-a-uuid"} {
+		if _, err := repo.Get(ctx, id); !errors.Is(err, media.ErrNotFound) {
+			t.Errorf("Get(%q): err = %v, want ErrNotFound", id, err)
+		}
+	}
+
+	steps := []struct {
+		status      media.Status
+		wantChanged bool
+	}{
+		{media.StatusReady, true},
+		{media.StatusFailed, false}, // no longer processing: the first outcome stays
+	}
+	for _, s := range steps {
+		changed, err := repo.FinishProcessing(ctx, in.ID, s.status)
+		if err != nil || changed != s.wantChanged {
+			t.Errorf("FinishProcessing(%s) = %v, %v; want %v", s.status, changed, err, s.wantChanged)
+		}
+	}
+	if fetched, _ := repo.Get(ctx, in.ID); fetched.Status != media.StatusReady {
+		t.Errorf("status = %s, want ready", fetched.Status)
 	}
 }
