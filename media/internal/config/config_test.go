@@ -1,7 +1,9 @@
 package config
 
 import (
+	"log/slog"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -73,5 +75,20 @@ func TestLoad(t *testing.T) {
 				t.Errorf("Load() = %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestLoadLogLevel(t *testing.T) {
+	env := map[string]string{"DATABASE_URL": "postgres://u:p@db:5432/media_db", "KAFKA_BROKERS": "kafka:9092", "MINIO_ENDPOINT": "minio:9000", "MINIO_ACCESS_KEY": "access", "MINIO_SECRET_KEY": "secret"}
+	for value, want := range map[string]slog.Level{"": slog.LevelInfo, "debug": slog.LevelDebug, "ERROR": slog.LevelError} {
+		env["LOG_LEVEL"] = value
+		cfg, err := Load(func(k string) string { return env[k] })
+		if err != nil || cfg.LogLevel != want {
+			t.Errorf("LOG_LEVEL=%q: level %v, err %v; want %v", value, cfg.LogLevel, err, want)
+		}
+	}
+	env["LOG_LEVEL"] = "verbose"
+	if _, err := Load(func(k string) string { return env[k] }); err == nil || !strings.Contains(err.Error(), "parse LOG_LEVEL") {
+		t.Errorf("LOG_LEVEL=verbose: err = %v, want a parse LOG_LEVEL error", err)
 	}
 }

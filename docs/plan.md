@@ -28,7 +28,7 @@
 | 020 | HLS streaming + enrollment check | Media / Go | 019b, 014 | done |
 | 021 | Nginx response caching for media | Gateway / Nginx | 020 | done |
 | 022 | Observability stack | Infra | 002 | done |
-| 023a | Structured logging (slog) | All / Go | 002 | todo |
+| 023a | Structured logging (slog) | All / Go | 002 | done |
 | 023b | Metrics + tracing + Grafana dashboard | All / Go | 022, 023a | todo |
 | 024 | CI/CD pipeline | Infra | 002 | todo |
 | 025 | Web UI scaffold + auth pages | Web / React | 006 | done |
@@ -327,10 +327,10 @@
 **Dependencies**: 002
 **Description**: Set up `log/slog` with JSON output across all services. Establish the logging pattern early so all subsequent tasks use it.
 **Acceptance criteria**:
-- [ ] All services use `log/slog` with JSON handler
-- [ ] Request ID generated per request and included in all log entries
-- [ ] Log level configurable via environment variable
-- [ ] No `fmt.Print` or `log.Print` in production code
+- [x] All services use `log/slog` with JSON handler
+- [x] Request ID generated per request and included in all log entries
+- [x] Log level configurable via environment variable
+- [x] No `fmt.Print` or `log.Print` in production code
 
 ### Task 023b: Metrics + tracing + Grafana dashboard
 **Service**: All / Go

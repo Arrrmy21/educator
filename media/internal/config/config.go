@@ -4,12 +4,14 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 
 	"educator/media/internal/storage"
 	"educator/pkg/kafka"
+	"educator/pkg/logging"
 )
 
 // Config holds all settings the Media Service needs at startup.
@@ -20,6 +22,8 @@ type Config struct {
 	MinIO           storage.Config
 	FFmpegPath      string
 	ShutdownTimeout time.Duration
+	// LogLevel is LOG_LEVEL: debug, info (default), warn or error.
+	LogLevel slog.Level
 }
 
 const (
@@ -86,5 +90,10 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 		cfg.ShutdownTimeout = d
 	}
+	level, err := logging.ParseLevel(getenv("LOG_LEVEL"))
+	if err != nil {
+		return Config{}, fmt.Errorf("parse LOG_LEVEL: %w", err)
+	}
+	cfg.LogLevel = level
 	return cfg, nil
 }

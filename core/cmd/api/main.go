@@ -28,6 +28,7 @@ import (
 	"educator/pkg/health"
 	"educator/pkg/httpx"
 	"educator/pkg/kafka"
+	"educator/pkg/logging"
 	"educator/pkg/migrate"
 	"educator/pkg/outbox"
 )
@@ -42,18 +43,21 @@ const (
 )
 
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	if err := run(log); err != nil {
+	// Info until the config is loaded; run then applies LOG_LEVEL.
+	level := new(slog.LevelVar)
+	log := logging.New(os.Stdout, level)
+	if err := run(log, level); err != nil {
 		log.Error("core service stopped with error", "error", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger) error {
+func run(log *slog.Logger, level *slog.LevelVar) error {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
+	level.Set(cfg.LogLevel)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -159,7 +163,8 @@ func run(log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           mux,
+		Handler:           logging.RequestID(mux),
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelError),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,

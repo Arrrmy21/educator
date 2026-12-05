@@ -4,11 +4,13 @@ package config
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 
 	"educator/pkg/kafka"
+	"educator/pkg/logging"
 )
 
 // Config holds all settings the Core Service needs at startup.
@@ -22,6 +24,8 @@ type Config struct {
 	AccessTokenTTL      time.Duration
 	RefreshTokenTTL     time.Duration
 	RefreshCookieSecure bool
+	// LogLevel is LOG_LEVEL: debug, info (default), warn or error.
+	LogLevel slog.Level
 }
 
 const (
@@ -86,6 +90,11 @@ func Load(getenv func(string) string) (Config, error) {
 		}
 	}
 
+	level, err := logging.ParseLevel(getenv("LOG_LEVEL"))
+	if err != nil {
+		return Config{}, fmt.Errorf("parse LOG_LEVEL: %w", err)
+	}
+	cfg.LogLevel = level
 	return cfg, nil
 }
 

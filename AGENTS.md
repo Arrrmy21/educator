@@ -10,7 +10,7 @@ go.work              # Go workspace: one module per service
 core/                # Core Service (:8081) — auth, users, progress. Module: educator/core
 content/             # Content Service (:8082) — courses, lessons, enrollment. Module: educator/content
 media/               # Media Service (:8083) — upload, HLS transcoding, streaming. Module: educator/media
-pkg/                 # Shared Go code (health, migrate, httpx, identity, validation, page, kafka, events, outbox, testdb, testkafka). Module: educator/pkg
+pkg/                 # Shared Go code (health, migrate, logging, httpx, identity, validation, page, kafka, events, outbox, testdb, testkafka). Module: educator/pkg
 gateway/             # Nginx config + Dockerfile (builds web/ in) — routing, JWT check (auth_request), rate limiting, SPA serving
 web/                 # Web UI: React + TypeScript + Vite SPA, npm
 deploy/              # create-databases.sh, run by the db-init compose service
@@ -32,7 +32,7 @@ Each Go service follows the same layout:
   Dockerfile.dockerignore  # limits that context to <service>/ and pkg/
 ```
 
-Code shared by several services goes into the `pkg/` module (`educator/pkg`): `health` (/health, /ready), `migrate` (golang-migrate runner), `httpx` (JSON responses, error envelope, `DecodeJSON`), `identity` (caller from gateway headers, `RequireUser` / `RequireAdmin`), `validation` (`validation.Error`, mapped to 400 `validation_failed`), `page` (`?cursor=&limit=` parsing, list envelope), `kafka` (franz-go client, topic names, `EnsureTopics`, group consumer `Consume`), `events` (event envelope and payload structs), `outbox` (transactional outbox `Add` and `Relay`), `testdb` (PostgreSQL testcontainer), `testkafka` (Kafka testcontainer, same image as compose). Domain code and each service's `apierr` mapping stay in the service. A module using `pkg` needs `require educator/pkg v0.0.0` plus `replace educator/pkg => ../pkg` in its `go.mod` (`go mod tidy` ignores `go.work`), and its Docker build uses the repo root as context.
+Code shared by several services goes into the `pkg/` module (`educator/pkg`): `health` (/health, /ready), `migrate` (golang-migrate runner), `logging` (JSON logger with `request_id`, `LOG_LEVEL` parsing, `RequestID` middleware), `httpx` (JSON responses, error envelope, `DecodeJSON`), `identity` (caller from gateway headers, `RequireUser` / `RequireAdmin`), `validation` (`validation.Error`, mapped to 400 `validation_failed`), `page` (`?cursor=&limit=` parsing, list envelope), `kafka` (franz-go client, topic names, `EnsureTopics`, group consumer `Consume`), `events` (event envelope and payload structs), `outbox` (transactional outbox `Add` and `Relay`), `testdb` (PostgreSQL testcontainer), `testkafka` (Kafka testcontainer, same image as compose). Domain code and each service's `apierr` mapping stay in the service. A module using `pkg` needs `require educator/pkg v0.0.0` plus `replace educator/pkg => ../pkg` in its `go.mod` (`go mod tidy` ignores `go.work`), and its Docker build uses the repo root as context.
 
 ## Commands
 
@@ -120,7 +120,7 @@ docker run --rm -v "$PWD/core/migrations:/migrations:ro" --network educator_defa
 - **Context**: `context.Context` is the first parameter of every function that does I/O.
 - **Errors**: wrap with `fmt.Errorf("...: %w", err)`. Domain errors are sentinel or typed errors; they are mapped to HTTP status codes in one place per service (`internal/apierr`). Handlers write responses only through `httpx.Responder`; unknown errors become an opaque 500 and are logged.
 - **Error responses**: `{"error": {"code": "<snake_case>", "message": "...", "fields": {"<field>": "..."}}}`; `fields` only for `validation_failed`. Request bodies are decoded with `httpx.DecodeJSON` (JSON only, 1 MB limit, unknown fields rejected).
-- **Logging**: `log/slog` with the JSON handler. Include the request ID.
+- **Logging**: `log/slog` JSON logger from `logging.New`; level from `LOG_LEVEL` (debug, info, warn, error; default info), applied after the config loads. The gateway sends its `$request_id` as `X-Request-ID` (replacing any client value) and logs it as `rid=`; `logging.RequestID` wraps each service's mux, puts the ID into the request context and the response header (a new UUIDv7 if missing or malformed; behind the gateway the client gets the gateway's own `X-Request-ID`, since a cached response would carry an old one), and every record logged with `*Context(ctx, ...)` gets `request_id`, so one ID links the gateway log, every service hop and the client. Always log with the `Context` variants in request paths. Each `http.Server` sets `ErrorLog` to slog, so net/http's own messages are JSON too.
 - **Config**: environment variables, read once at startup into a config struct passed down explicitly. No global config, no config files with secrets.
 - **Shutdown**: `signal.NotifyContext` + `http.Server.Shutdown(ctx)`.
 - **Migrations**: golang-migrate, SQL files in `<service>/migrations/`, run on startup. Every up migration has a working down migration.
