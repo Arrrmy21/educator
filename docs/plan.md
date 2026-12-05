@@ -21,7 +21,7 @@
 | 014 | Enrollment verification in gateway | Gateway / Nginx | 011 | done |
 | 015 | Progress tracking | Core / Go | 006, 003 | done |
 | 016 | Course completion | Core / Go | 015, 013a | done |
-| 017 | Media Service scaffolding + MinIO | Media / Go | 006, 012 | todo |
+| 017 | Media Service scaffolding + MinIO | Media / Go | 006, 012 | done |
 | 018 | File upload | Media / Go | 017 | todo |
 | 019a | HLS transcoding: ffmpeg + local | Media / Go | 018 | todo |
 | 019b | HLS async pipeline: Kafka + MinIO | Media / Go | 019a | todo |
@@ -241,13 +241,13 @@
 **Dependencies**: 006, 012
 **Description**: New service: Media. Docker Compose integration with MinIO, its own PostgreSQL database (media_db), health/ready endpoints, Nginx routing.
 **Acceptance criteria**:
-- [ ] Media Service starts in Docker Compose on port 8083
-- [ ] MinIO container runs in Docker Compose
-- [ ] media_db created in PostgreSQL, golang-migrate configured with `media/migrations/`
-- [ ] `GET /api/v1/media/health` returns 200 through gateway
-- [ ] `GET /api/v1/media/ready` checks MinIO, media_db, and Kafka connectivity
-- [ ] Nginx routes `/api/v1/media/*` to Media Service
-- [ ] Multi-stage Dockerfile follows the pattern from Task 002
+- [x] Media Service starts in Docker Compose on port 8083
+- [x] MinIO container runs in Docker Compose
+- [x] media_db created in PostgreSQL, golang-migrate configured with `media/migrations/`
+- [x] `GET /api/v1/media/health` returns 200 through gateway
+- [x] `GET /api/v1/media/ready` checks MinIO, media_db, and Kafka connectivity
+- [x] Nginx routes `/api/v1/media/*` to Media Service
+- [x] Multi-stage Dockerfile follows the pattern from Task 002
 
 ### Task 018: File upload
 **Service**: Media / Go

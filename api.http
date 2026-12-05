@@ -14,6 +14,12 @@ GET {{host}}/content/health
 ### Content Service readiness (content_db required)
 GET {{host}}/content/ready
 
+### Media Service liveness
+GET {{host}}/media/health
+
+### Media Service readiness (media_db and minio required, kafka optional)
+GET {{host}}/media/ready
+
 ### Register — 201
 POST {{host}}/auth/register
 Content-Type: application/json

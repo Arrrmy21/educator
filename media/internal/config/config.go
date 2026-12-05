@@ -1,0 +1,84 @@
+// Package config loads Media Service settings from environment variables.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"educator/media/internal/storage"
+	"educator/pkg/kafka"
+)
+
+// Config holds all settings the Media Service needs at startup.
+type Config struct {
+	HTTPAddr        string
+	DatabaseURL     string
+	KafkaBrokers    []string
+	MinIO           storage.Config
+	ShutdownTimeout time.Duration
+}
+
+const (
+	defaultHTTPAddr        = ":8083"
+	defaultBucket          = "media"
+	defaultShutdownTimeout = 10 * time.Second
+)
+
+// Load reads the configuration using getenv (os.Getenv in production),
+// so tests can supply values without mutating the process environment.
+func Load(getenv func(string) string) (Config, error) {
+	cfg := Config{
+		HTTPAddr:     getenv("HTTP_ADDR"),
+		DatabaseURL:  getenv("DATABASE_URL"),
+		KafkaBrokers: kafka.ParseBrokers(getenv("KAFKA_BROKERS")),
+		MinIO: storage.Config{
+			Endpoint:  getenv("MINIO_ENDPOINT"),
+			AccessKey: getenv("MINIO_ACCESS_KEY"),
+			SecretKey: getenv("MINIO_SECRET_KEY"),
+			Bucket:    getenv("MINIO_BUCKET"),
+		},
+		ShutdownTimeout: defaultShutdownTimeout,
+	}
+	if cfg.HTTPAddr == "" {
+		cfg.HTTPAddr = defaultHTTPAddr
+	}
+	if cfg.MinIO.Bucket == "" {
+		cfg.MinIO.Bucket = defaultBucket
+	}
+	var missing []string
+	for _, req := range []struct{ name, value string }{
+		{"DATABASE_URL", cfg.DatabaseURL},
+		{"KAFKA_BROKERS", strings.Join(cfg.KafkaBrokers, ",")},
+		{"MINIO_ENDPOINT", cfg.MinIO.Endpoint},
+		{"MINIO_ACCESS_KEY", cfg.MinIO.AccessKey},
+		{"MINIO_SECRET_KEY", cfg.MinIO.SecretKey},
+	} {
+		if req.value == "" {
+			missing = append(missing, req.name)
+		}
+	}
+	if len(missing) > 0 {
+		return Config{}, fmt.Errorf("missing required environment variables: %s", strings.Join(missing, ", "))
+	}
+	if raw := getenv("MINIO_USE_SSL"); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("parse MINIO_USE_SSL: %w", err)
+		}
+		cfg.MinIO.UseSSL = v
+	}
+	if raw := getenv("SHUTDOWN_TIMEOUT"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("parse SHUTDOWN_TIMEOUT: %w", err)
+		}
+		if d <= 0 {
+			return Config{}, errors.New("SHUTDOWN_TIMEOUT must be positive")
+		}
+		cfg.ShutdownTimeout = d
+	}
+	return cfg, nil
+}
