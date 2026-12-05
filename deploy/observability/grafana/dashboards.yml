@@ -1,0 +1,11 @@
+# Loads the dashboards in /var/lib/grafana/dashboards (deploy/observability/grafana/dashboards,
+# mounted read-only). Edit the JSON files, not the copies in Grafana's UI.
+apiVersion: 1
+
+providers:
+  - name: educator
+    folder: Educator
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

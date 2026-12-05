@@ -28,11 +28,13 @@ import (
 	"educator/pkg/logging"
 	"educator/pkg/migrate"
 	"educator/pkg/outbox"
+	"educator/pkg/telemetry"
 )
 
 const (
 	startupPingTimeout = 5 * time.Second
 	readyCheckTimeout  = 2 * time.Second
+	traceFlushTimeout  = 5 * time.Second
 	topicRetryInterval = 5 * time.Second
 	relayInterval      = time.Second
 	relayBatch         = 100
@@ -126,7 +128,22 @@ func run(log *slog.Logger, level *slog.LevelVar) error {
 		})
 	})
 
+	tracing, err := telemetry.NewTracing(ctx, "media", cfg.TracesEndpoint, log)
+	if err != nil {
+		return err
+	}
+	// Runs after the server has drained, so the last requests' spans are sent.
+	defer func() {
+		flushCtx, cancel := context.WithTimeout(context.Background(), traceFlushTimeout)
+		defer cancel()
+		if err := tracing.Shutdown(flushCtx); err != nil {
+			log.Warn("flush traces", "error", err)
+		}
+	}()
+	metrics := telemetry.NewMetrics()
+
 	mux := http.NewServeMux()
+	mux.Handle("GET "+telemetry.MetricsPath, metrics.Handler())
 	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)
 	resp := httpx.NewResponder(apierr.Map, log)
 	media.NewHandler(media.NewService(store, repo, log), resp).Register(mux)
@@ -134,7 +151,7 @@ func run(log *slog.Logger, level *slog.LevelVar) error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           logging.RequestID(mux),
+		Handler:           telemetry.Middleware(mux, metrics, tracing.Provider),
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelError),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,

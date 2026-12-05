@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,9 @@ type Config struct {
 	RefreshCookieSecure bool
 	// LogLevel is LOG_LEVEL: debug, info (default), warn or error.
 	LogLevel slog.Level
+	// TracesEndpoint is OTEL_EXPORTER_OTLP_TRACES_ENDPOINT, the full OTLP/HTTP URL
+	// spans are sent to; empty disables tracing.
+	TracesEndpoint string
 }
 
 const (
@@ -95,6 +99,14 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("parse LOG_LEVEL: %w", err)
 	}
 	cfg.LogLevel = level
+	cfg.TracesEndpoint = strings.TrimSpace(getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))
+	if cfg.TracesEndpoint != "" {
+		// The exporter would quietly fall back to localhost on a bad URL.
+		u, err := url.Parse(cfg.TracesEndpoint)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return Config{}, errors.New("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT must be an http(s) URL with a host")
+		}
+	}
 	return cfg, nil
 }
 

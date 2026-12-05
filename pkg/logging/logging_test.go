@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
+
 	"educator/pkg/logging"
 )
 
@@ -79,6 +82,35 @@ func TestLoggerLevelAndRequestID(t *testing.T) {
 	}
 	if got[2]["msg"] != "now visible" {
 		t.Errorf("entry 2 = %v, want the debug entry after raising the level", got[2])
+	}
+}
+
+func TestLoggerTraceIDs(t *testing.T) {
+	var buf bytes.Buffer
+	log := logging.New(&buf, new(slog.LevelVar))
+	tp := sdktrace.NewTracerProvider()
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
+	ctx, span := tp.Tracer("test").Start(context.Background(), "op")
+	defer span.End()
+	traceID, _ := trace.TraceIDFromHex("5b8efff798038103d269b633813fc60c")
+	spanID, _ := trace.SpanIDFromHex("eee19b7ec3c1b174")
+	// A span context that nothing records, like a client's traceparent with tracing off.
+	remote := trace.ContextWithSpanContext(context.Background(),
+		trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: spanID, TraceFlags: trace.FlagsSampled, Remote: true}))
+
+	log.InfoContext(ctx, "in a span")
+	log.InfoContext(context.Background(), "no span")
+	log.InfoContext(remote, "remote span context only")
+
+	got := entries(t, &buf)
+	sc := span.SpanContext()
+	if got[0]["trace_id"] != sc.TraceID().String() || got[0]["span_id"] != sc.SpanID().String() {
+		t.Errorf("entry in a span = %v, want trace_id and span_id", got[0])
+	}
+	for _, e := range got[1:] {
+		if _, ok := e["trace_id"]; ok {
+			t.Errorf("entry without a recorded span has trace_id: %v", e)
+		}
 	}
 }
 

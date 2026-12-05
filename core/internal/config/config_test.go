@@ -143,3 +143,20 @@ func TestLoadLogLevel(t *testing.T) {
 		t.Errorf("LOG_LEVEL=verbose: err = %v, want a parse LOG_LEVEL error", err)
 	}
 }
+
+func TestLoadTracesEndpoint(t *testing.T) {
+	env := map[string]string{"DATABASE_URL": "postgres://u:p@db:5432/core_db", "REDIS_ADDR": "redis:6379", "JWT_SECRET": secret32, "KAFKA_BROKERS": "kafka:9092"}
+	if cfg, err := Load(func(k string) string { return env[k] }); err != nil || cfg.TracesEndpoint != "" {
+		t.Fatalf("unset: endpoint %q, err %v; want tracing off", cfg.TracesEndpoint, err)
+	}
+	env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = " http://jaeger:4318/v1/traces "
+	if cfg, err := Load(func(k string) string { return env[k] }); err != nil || cfg.TracesEndpoint != "http://jaeger:4318/v1/traces" {
+		t.Errorf("set: endpoint %q, err %v", cfg.TracesEndpoint, err)
+	}
+	for _, bad := range []string{"jaeger:4318/v1/traces", "ftp://jaeger/v1/traces", "http:///v1/traces"} {
+		env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = bad
+		if _, err := Load(func(k string) string { return env[k] }); err == nil {
+			t.Errorf("endpoint %q: want an error", bad)
+		}
+	}
+}

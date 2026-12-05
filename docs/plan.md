@@ -29,7 +29,7 @@
 | 021 | Nginx response caching for media | Gateway / Nginx | 020 | done |
 | 022 | Observability stack | Infra | 002 | done |
 | 023a | Structured logging (slog) | All / Go | 002 | done |
-| 023b | Metrics + tracing + Grafana dashboard | All / Go | 022, 023a | todo |
+| 023b | Metrics + tracing + Grafana dashboard | All / Go | 022, 023a | done |
 | 024 | CI/CD pipeline | Infra | 002 | todo |
 | 025 | Web UI scaffold + auth pages | Web / React | 006 | done |
 | 026 | Web UI: catalog, enrollment, lessons | Web / React | 025, 011, 014 | done |
@@ -337,10 +337,10 @@
 **Dependencies**: 022, 023a
 **Description**: Add Prometheus metrics export and OpenTelemetry tracing to all services. Build a Grafana dashboard.
 **Acceptance criteria**:
-- [ ] All services export Prometheus metrics at `/metrics` (request count, latency histogram, error rate)
-- [ ] All services propagate trace context (OpenTelemetry → Jaeger)
-- [ ] Request ID in logs correlates with trace IDs
-- [ ] Grafana dashboard shows request rate, error rate, latency per service
+- [x] All services export Prometheus metrics at `/metrics` (request count, latency histogram, error rate)
+- [x] All services propagate trace context (OpenTelemetry → Jaeger)
+- [x] Request ID in logs correlates with trace IDs
+- [x] Grafana dashboard shows request rate, error rate, latency per service
 
 ### Task 024: CI/CD pipeline
 **Service**: Infra

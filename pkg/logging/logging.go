@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"uuid"
+
+	"go.opentelemetry.io/otel/trace"
 )
 
 // RequestIDHeader carries the request ID: set by the gateway (nginx $request_id), echoed
@@ -70,7 +72,8 @@ func RequestID(next http.Handler) http.Handler {
 	})
 }
 
-// contextHandler adds request_id to records logged with a request's context.
+// contextHandler adds request_id, and trace_id and span_id when a span is recorded, to
+// records logged with a request's context, so a log line leads to its trace in Jaeger.
 type contextHandler struct {
 	slog.Handler
 }
@@ -78,6 +81,12 @@ type contextHandler struct {
 func (h contextHandler) Handle(ctx context.Context, r slog.Record) error {
 	if id := RequestIDFrom(ctx); id != "" {
 		r.AddAttrs(slog.String("request_id", id))
+	}
+	// Only a span this service records: a bare span context may be a client's
+	// traceparent passed through while tracing is off.
+	if span := trace.SpanFromContext(ctx); span.IsRecording() {
+		sc := span.SpanContext()
+		r.AddAttrs(slog.String("trace_id", sc.TraceID().String()), slog.String("span_id", sc.SpanID().String()))
 	}
 	return h.Handler.Handle(ctx, r)
 }
