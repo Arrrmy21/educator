@@ -504,3 +504,17 @@ button.danger {
   letter-spacing: 0.05em;
 }
 
+.upload {
+  display: grid;
+  gap: 0.5rem;
+  justify-items: start;
+  margin: 0 0 1rem;
+}
+
+.upload p {
+  margin: 0;
+}
+
+input[type='file'] {
+  padding: 0.4rem;
+}

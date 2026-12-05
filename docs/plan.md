@@ -38,7 +38,7 @@
 | 029 | Admin read API | Content / Go | 009 | done |
 | 030 | Lesson media links | Content / Go | 019b, 029 | done |
 | 031 | Web UI: admin course and lesson editor | Web / React | 025, 029 | done |
-| 032 | Web UI: admin media upload | Web / React | 031, 018, 030 | todo |
+| 032 | Web UI: admin media upload | Web / React | 031, 018, 030 | done |
 | 033 | Web UI: authenticated media images | Web / React + Gateway | 026, 020 | done |
 
 **Parallelism**: Tasks 007 (Content scaffolding), 012 (Kafka), 022 (observability), 023a (logging), and 024 (CI/CD) can all start as soon as 002 is done. Auth chain (003–006) and Content chain (007–011) run in parallel, merging at 008 when admin endpoints need JWT. Web UI tasks (025–028, [ADR-0004](adr/0004-web-frontend.md)) each follow the API they consume; 025 is the first browser-testable milestone. Admin pages (029–033, [ADR-0006](adr/0006-admin-web-pages.md)): 029 and 031 can start now, so course and lesson editing works in the browser before any media task; 032 waits for the media pipeline (019b → 030).
@@ -429,24 +429,24 @@
 **Dependencies**: 025, 029
 **Description**: Create and edit courses and lessons in the browser instead of through the API ([ADR-0006](adr/0006-admin-web-pages.md)).
 **Acceptance criteria**:
-- [ ] Auth context exposes the current user's role; admins see an "Admin" nav link, `/admin/*` routes are guarded for admins and loaded with `React.lazy` (not in the student bundle)
-- [ ] Admin course list (drafts included, status shown, "load more") from `GET /admin/courses`
-- [ ] Create, edit, publish/unpublish and delete a course, with field errors from `validation_failed` and a confirmation before delete
-- [ ] Within a course: add, edit, reorder, publish/unpublish and delete lessons
-- [ ] Lesson text editor with a live preview rendered by the student `LessonContent` component, so admins see what students will see
-- [ ] Loading and error states; tests next to the components with the `fetch` stub
+- [x] Auth context exposes the current user's role; admins see an "Admin" nav link, `/admin/*` routes are guarded for admins and loaded with `React.lazy` (not in the student bundle)
+- [x] Admin course list (drafts included, status shown, "load more") from `GET /admin/courses`
+- [x] Create, edit, publish/unpublish and delete a course, with field errors from `validation_failed` and a confirmation before delete
+- [x] Within a course: add, edit, reorder, publish/unpublish and delete lessons
+- [x] Lesson text editor with a live preview rendered by the student `LessonContent` component, so admins see what students will see
+- [x] Loading and error states; tests next to the components with the `fetch` stub
 
 ### Task 032: Web UI — admin media upload
 **Service**: Web / React
 **Dependencies**: 031, 018, 030
 **Description**: Upload videos and images from the lesson editor and attach them to the lesson ([ADR-0006](adr/0006-admin-web-pages.md)).
 **Acceptance criteria**:
-- [ ] `api/media.ts` uploads with `XMLHttpRequest`: progress and cancel, access token from `client.ts`, one refresh and re-send on 401
-- [ ] File picker checks type (MP4, JPEG, PNG) and size (2 GB) before sending; server errors (`validation_failed`) are shown too
-- [ ] After upload the file is attached with `POST /lessons/{id}/media`; the lesson's media list shows type and status (`processing`, `ready`, `failed`) and updates without a full reload
-- [ ] Detach and reorder media in the editor
-- [ ] For an attached image, "insert into text" adds `![alt](/api/v1/media/{id}/thumbnail)` at the cursor
-- [ ] Tests for the upload function (progress, cancel, 401 retry) and the editor flow
+- [x] `api/media.ts` uploads with `XMLHttpRequest`: progress and cancel, access token from `client.ts`, one refresh and re-send on 401
+- [x] File picker checks type (MP4, JPEG, PNG) and size (2 GB) before sending; server errors (`validation_failed`) are shown too
+- [x] After upload the file is attached with `POST /lessons/{id}/media`; the lesson's media list shows type and status (`processing`, `ready`, `failed`) and updates without a full reload
+- [x] Detach and reorder media in the editor
+- [x] For an attached image, "insert into text" adds `![alt](/api/v1/media/{id}/thumbnail)` at the cursor
+- [x] Tests for the upload function (progress, cancel, 401 retry) and the editor flow
 
 ### Task 033: Web UI — authenticated media images
 **Service**: Web / React + Gateway

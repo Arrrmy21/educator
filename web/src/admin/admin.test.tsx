@@ -1,13 +1,17 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useLocation } from 'react-router'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../App'
-import type { AdminCourseDetail, AdminLesson } from '../api/admin'
+import type { AdminCourseDetail, AdminLesson, LessonMedia } from '../api/admin'
 import { setAccessToken } from '../api/client'
 import { apiError, json, mockFetch, tokenResponse, type Route } from '../test/fetch'
+import { FakeXhr, stubXhr, xhrAt } from '../test/xhr'
 
-afterEach(() => setAccessToken(null))
+afterEach(() => {
+  setAccessToken(null)
+  vi.useRealTimers()
+})
 
 const C1 = 'c1000000-0000-0000-0000-000000000000'
 const REFRESH = 'POST /api/v1/auth/refresh'
@@ -414,6 +418,224 @@ describe('admin lesson editor', () => {
     mockFetch({ ...asAdmin, [ADMIN_COURSE]: () => json(200, detail([])) })
     renderAt(`/admin/courses/${C1}/lessons/l1`)
     expect(await screen.findByRole('heading', { name: 'Lesson not found' })).toBeInTheDocument()
+  })
+})
+
+describe('lesson media', () => {
+  const M1 = 'a1000000-0000-0000-0000-000000000001'
+  const M2 = 'a2000000-0000-0000-0000-000000000002'
+  const LESSON_PAGE = `/admin/courses/${C1}/lessons/l1`
+  const ATTACH = 'POST /api/v1/content/lessons/l1/media'
+  const media = (id: string, type: LessonMedia['type'], status: LessonMedia['status']): LessonMedia => ({ id, type, status })
+  const withMedia = (items: LessonMedia[]) => detail([{ ...lesson('l1', 'Intro', 0, 'draft'), content: 'First.\n\nLast.', media: items }])
+  const uploaded = (id: string) => ({ id, type: 'image', status: 'ready', content_type: 'image/png', size_bytes: 3, created_at: stamp })
+  const png = () => new File(['png'], 'photo.png', { type: 'image/png' })
+
+  async function chooseFile(file: File, applyAccept = true) {
+    const u = userEvent.setup({ applyAccept })
+    await u.upload(await screen.findByLabelText('Upload a video or image'), file)
+    return u
+  }
+
+  it('uploads a file with progress, attaches it and shows it in the list', async () => {
+    stubXhr()
+    let items: LessonMedia[] = []
+    const attach = recorder(() => {
+      items = [media(M1, 'image', 'ready')]
+      return json(201, items[0])
+    })
+    mockFetch({ ...asAdmin, [ADMIN_COURSE]: () => json(200, withMedia(items)), [ATTACH]: attach.route })
+    renderAt(LESSON_PAGE)
+    expect(await screen.findByText('No media attached yet.')).toBeInTheDocument()
+    // A plain change event: user-event refocuses the input after its emulated file dialog,
+    // where a browser does so before the change event.
+    const input = screen.getByLabelText('Upload a video or image')
+    input.focus()
+    fireEvent.change(input, { target: { files: [png()] } })
+
+    const xhr = await xhrAt(0)
+    // Focus moves to Cancel, since the file input is disabled while sending.
+    expect(await screen.findByRole('button', { name: 'Cancel upload' })).toHaveFocus()
+    xhr.progress(1, 2)
+    expect(await screen.findByText('50%')).toBeInTheDocument()
+    // The live region does not change with every progress event.
+    const live = screen.getAllByRole('status').filter((el) => el.textContent?.startsWith('Uploading'))
+    expect(live.map((el) => el.textContent)).toEqual(['Uploading photo.png…'])
+    xhr.respond(201, uploaded(M1))
+
+    const list = await screen.findByRole('list', { name: 'Attached media' })
+    expect(list).toHaveTextContent('Image 1 · Ready')
+    expect(attach.bodies).toEqual([{ media_id: M1 }])
+    expect(screen.queryByText(/Uploading/)).not.toBeInTheDocument()
+  })
+
+  it('checks the file before sending it', async () => {
+    stubXhr()
+    mockFetch({ ...asAdmin, [ADMIN_COURSE]: () => json(200, withMedia([])) })
+    renderAt(LESSON_PAGE)
+    await chooseFile(new File(['x'], 'notes.txt', { type: 'text/plain' }), false)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('notes.txt must be an MP4 video or a JPEG or PNG image')
+    expect(screen.getByLabelText('Upload a video or image')).toHaveAttribute('aria-invalid', 'true')
+    expect(FakeXhr.sent).toHaveLength(0)
+  })
+
+  it("shows the server's reason for rejecting a file", async () => {
+    stubXhr()
+    mockFetch({ ...asAdmin, [ADMIN_COURSE]: () => json(200, withMedia([])) })
+    renderAt(LESSON_PAGE)
+    await chooseFile(png())
+    ;(await xhrAt(0)).respond(400, {
+      error: { code: 'validation_failed', message: 'x', fields: { file: 'must be an MP4 video or a JPEG or PNG image' } },
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent('photo.png must be an MP4 video or a JPEG or PNG image')
+  })
+
+  it('cancels an upload', async () => {
+    stubXhr()
+    const f = mockFetch({ ...asAdmin, [ADMIN_COURSE]: () => json(200, withMedia([])) })
+    renderAt(LESSON_PAGE)
+    const u = await chooseFile(png())
+    const xhr = await xhrAt(0)
+    await u.click(await screen.findByRole('button', { name: 'Cancel upload' }))
+
+    expect(xhr.aborted).toBe(true)
+    await waitFor(() => expect(screen.queryByText(/Uploading/)).not.toBeInTheDocument())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(f.calls(ATTACH)).toHaveLength(0)
+  })
+
+  it('offers to attach again when attaching fails after the upload', async () => {
+    stubXhr()
+    let items: LessonMedia[] = []
+    let attempts = 0
+    mockFetch({
+      ...asAdmin,
+      [ADMIN_COURSE]: () => json(200, withMedia(items)),
+      [ATTACH]: () => {
+        if (++attempts === 1) return apiError(503, 'unavailable')
+        items = [media(M1, null, 'processing')]
+        return json(201, items[0])
+      },
+    })
+    renderAt(LESSON_PAGE)
+    const u = await chooseFile(png())
+    ;(await xhrAt(0)).respond(201, uploaded(M1))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('photo.png was uploaded but not attached to the lesson.')
+    // Another upload would replace this one, and the uploaded file would never be attached.
+    expect(screen.getByLabelText('Upload a video or image')).toBeDisabled()
+    await u.click(screen.getByRole('button', { name: 'Try attaching again' }))
+    expect(await screen.findByRole('list', { name: 'Attached media' })).toHaveTextContent('Media 1 · Processing…')
+    expect(FakeXhr.sent).toHaveLength(1)
+  })
+
+  it('lets an unattached upload be dismissed', async () => {
+    stubXhr()
+    mockFetch({ ...asAdmin, [ADMIN_COURSE]: () => json(200, withMedia([])), [ATTACH]: () => apiError(503, 'unavailable') })
+    renderAt(LESSON_PAGE)
+    const u = await chooseFile(png())
+    ;(await xhrAt(0)).respond(201, uploaded(M1))
+    await u.click(await screen.findByRole('button', { name: 'Dismiss' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Upload a video or image')).toBeEnabled()
+  })
+
+  it('keeps media actions usable while a background reload runs', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let loads = 0
+    mockFetch({
+      ...asAdmin,
+      [ADMIN_COURSE]: async () => {
+        if (++loads > 1) await new Promise(() => {}) // the poll never answers
+        return json(200, withMedia([media(M1, 'video', 'processing'), media(M2, 'image', 'ready')]))
+      },
+    })
+    renderAt(LESSON_PAGE)
+    const down = await screen.findByRole('button', { name: 'Move Video 1 down' })
+    for (let i = 0; i < 10 && loads < 2; i++) await vi.advanceTimersByTimeAsync(1000)
+    expect(loads).toBe(2)
+    expect(down).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Detach Video 1' })).toBeEnabled()
+  })
+
+  it('reloads while media is processing until it is ready', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let loads = 0
+    mockFetch({
+      ...asAdmin,
+      [ADMIN_COURSE]: () => json(200, withMedia([media(M1, 'video', ++loads < 3 ? 'processing' : 'ready')])),
+    })
+    renderAt(LESSON_PAGE)
+    const list = await screen.findByRole('list', { name: 'Attached media' })
+    expect(list).toHaveTextContent('Video 1 · Processing')
+    // Each reload schedules the next one only after it has rendered, so step through time.
+    for (let i = 0; i < 30 && loads < 3; i++) await vi.advanceTimersByTimeAsync(1000)
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Attached media' })).toHaveTextContent('Video 1 · Ready'))
+
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(loads).toBe(3)
+  })
+
+  it('reorders and detaches media', async () => {
+    let items = [media(M1, 'image', 'ready'), media(M2, 'video', 'failed')]
+    const reorder = recorder((init) => {
+      const ids = (JSON.parse(String(init.body)) as { media_ids: string[] }).media_ids
+      items = ids.map((id) => items.find((m) => m.id === id)!)
+      return json(200, { media: items })
+    })
+    const detach = recorder(() => {
+      items = items.filter((m) => m.id !== M1)
+      return new Response(null, { status: 204 })
+    })
+    mockFetch({
+      ...asAdmin,
+      [ADMIN_COURSE]: () => json(200, withMedia(items)),
+      'PUT /api/v1/content/lessons/l1/media': reorder.route,
+      [`DELETE /api/v1/content/lessons/l1/media/${M1}`]: detach.route,
+    })
+    renderAt(LESSON_PAGE)
+    const u = userEvent.setup()
+    await u.click(await screen.findByRole('button', { name: 'Move Image 1 down' }))
+    expect(await screen.findByRole('button', { name: 'Move Image 2 up' })).toBeEnabled()
+    expect(reorder.bodies).toEqual([{ media_ids: [M2, M1] }])
+    expect(screen.getByRole('list', { name: 'Attached media' })).toHaveTextContent(/Video 1 · Failed.*Image 2 · Ready/)
+
+    const second = within(screen.getByRole('list', { name: 'Attached media' })).getAllByRole('listitem')[1]
+    await u.click(within(second).getByRole('button', { name: 'Detach Image 2' }))
+    await u.click(within(second).getByRole('button', { name: 'Detach media' }))
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Attached media' })).getAllByRole('listitem')).toHaveLength(1))
+    expect(detach.bodies).toHaveLength(1)
+  })
+
+  it('appends the image when the text has not been edited yet', async () => {
+    mockFetch({ ...asAdmin, [ADMIN_COURSE]: () => json(200, withMedia([media(M1, 'image', 'ready')])) })
+    renderAt(LESSON_PAGE)
+    const content = (await screen.findByLabelText('Content')) as HTMLTextAreaElement
+    // A browser keeps the caret where it likes until the field is used; Chrome puts it at 0.
+    content.setSelectionRange(0, 0)
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Insert Image 1 into text' }))
+    expect(content.value).toBe(`First.
+
+Last.
+
+![Describe the image](/api/v1/media/${M1}/thumbnail)`)
+  })
+
+  it('inserts an image at the cursor and selects its alt text', async () => {
+    mockFetch({ ...asAdmin, [ADMIN_COURSE]: () => json(200, withMedia([media(M1, 'image', 'ready'), media(M2, 'video', 'ready')])) })
+    renderAt(LESSON_PAGE)
+    const content = (await screen.findByLabelText('Content')) as HTMLTextAreaElement
+    expect(screen.getAllByRole('button', { name: /^Insert .* into text$/ })).toHaveLength(1)
+    const u = userEvent.setup()
+    await u.click(content)
+    content.setSelectionRange(6, 6) // right after "First."
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Insert Image 1 into text' }))
+    expect(content.value).toBe(`First.\n\n![Describe the image](/api/v1/media/${M1}/thumbnail)\n\nLast.`)
+    expect(content).toHaveFocus()
+    expect(content.value.slice(content.selectionStart, content.selectionEnd)).toBe('Describe the image')
   })
 })
 

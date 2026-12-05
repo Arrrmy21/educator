@@ -142,23 +142,62 @@ async function send(path: string, { method = 'GET', body, auth = false, signal }
     })
   }
 
-  const sentWith = accessToken
-  let res = await attempt(sentWith)
-  if (auth && res.status === 401) {
-    // Another request may have renewed the token while this one was in flight.
-    const renewed = accessToken !== null && accessToken !== sentWith ? true : await refreshSession()
-    if (!renewed) {
-      sessionExpired()
-      throw await toApiError(res)
-    }
-    res = await attempt(accessToken)
-    if (res.status === 401) {
-      // A token fresh from refresh was rejected; stop instead of refreshing in a loop.
-      sessionExpired()
-    }
-  }
+  const res = auth ? await withAuthRetry(attempt) : await attempt(null)
   if (!res.ok) throw await toApiError(res)
   return res
+}
+
+// A token with less time left is renewed before a request whose body is costly to send.
+const RENEW_BEFORE_S = 60
+
+/**
+ * Renews the access token first if it expires within a minute. For uploads: the gateway
+ * rejects an expired token only after the browser has sent the body (or drops the
+ * connection on a slow link), so waiting for the 401 would send a large file twice.
+ * Throws ApiError 401 and ends the session when it cannot be renewed.
+ */
+export async function ensureFreshToken(): Promise<void> {
+  if (accessToken === null) return
+  const exp = tokenExpiry(accessToken)
+  // An unreadable token is left to the usual 401 handling.
+  if (exp === null || exp - Date.now() / 1000 > RENEW_BEFORE_S) return
+  if (!(await refreshSession())) {
+    sessionExpired()
+    throw new ApiError(401, 'unauthenticated', 'The session has expired.')
+  }
+}
+
+/** The `exp` claim of a JWT in seconds, or null if it cannot be read. */
+function tokenExpiry(token: string): number | null {
+  try {
+    const part = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const claims = JSON.parse(atob(part.padEnd(part.length + ((4 - (part.length % 4)) % 4), '='))) as { exp?: unknown }
+    return typeof claims.exp === 'number' ? claims.exp : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Runs a request with the access token; on 401 it refreshes once and runs it again with
+ * the new token. Exported for transports other than fetch, such as upload XHRs.
+ */
+export async function withAuthRetry<R extends { status: number }>(attempt: (token: string | null) => Promise<R>): Promise<R> {
+  const sentWith = accessToken
+  const res = await attempt(sentWith)
+  if (res.status !== 401) return res
+  // Another request may have renewed the token while this one was in flight.
+  const renewed = accessToken !== null && accessToken !== sentWith ? true : await refreshSession()
+  if (!renewed) {
+    sessionExpired()
+    return res
+  }
+  const retried = await attempt(accessToken)
+  if (retried.status === 401) {
+    // A token fresh from refresh was rejected; stop instead of refreshing in a loop.
+    sessionExpired()
+  }
+  return retried
 }
 
 interface ErrorBody {
@@ -166,13 +205,18 @@ interface ErrorBody {
 }
 
 async function toApiError(res: Response): Promise<ApiError> {
+  return parseApiError(res.status, res.statusText, await res.text().catch(() => ''))
+}
+
+/** Builds the ApiError for a failed response from its status and body text. */
+export function parseApiError(status: number, statusText: string, text: string): ApiError {
   try {
-    const body = (await res.json()) as ErrorBody
+    const body = JSON.parse(text) as ErrorBody
     if (body.error?.code) {
-      return new ApiError(res.status, body.error.code, body.error.message ?? res.statusText, body.error.fields)
+      return new ApiError(status, body.error.code, body.error.message ?? statusText, body.error.fields)
     }
   } catch {
     // Not JSON: e.g. nginx's own 429 or 502 pages.
   }
-  return new ApiError(res.status, `http_${res.status}`, res.statusText || `HTTP ${res.status}`)
+  return new ApiError(status, `http_${status}`, statusText || `HTTP ${status}`)
 }

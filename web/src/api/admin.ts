@@ -89,3 +89,22 @@ export function updateLesson(id: string, fields: LessonFields): Promise<LessonRe
 export function deleteLesson(id: string): Promise<void> {
   return apiRequest<void>(`/content/lessons/${enc(id)}`, { method: 'DELETE', auth: true })
 }
+
+/** Links an uploaded media item to the lesson, after its existing media. */
+export function attachMedia(lessonId: string, mediaId: string): Promise<LessonMedia> {
+  return apiRequest<LessonMedia>(`/content/lessons/${enc(lessonId)}/media`, { method: 'POST', body: { media_id: mediaId }, auth: true })
+}
+
+/** Removes the link only; the file stays in Media. */
+export function detachMedia(lessonId: string, mediaId: string): Promise<void> {
+  return apiRequest<void>(`/content/lessons/${enc(lessonId)}/media/${enc(mediaId)}`, { method: 'DELETE', auth: true })
+}
+
+/** Sets the order of the lesson's media; the list must name exactly the attached items. */
+export function reorderMedia(lessonId: string, mediaIds: string[]): Promise<{ media: LessonMedia[] }> {
+  return apiRequest<{ media: LessonMedia[] }>(`/content/lessons/${enc(lessonId)}/media`, {
+    method: 'PUT',
+    body: { media_ids: mediaIds },
+    auth: true,
+  })
+}

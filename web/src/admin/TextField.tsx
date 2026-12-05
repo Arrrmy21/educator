@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { useId, type Ref } from 'react'
 
 interface Props {
   name: string
@@ -8,10 +8,12 @@ interface Props {
   error?: string
   multiline?: boolean
   rows?: number
+  /** The textarea element, e.g. to read or set the cursor (multiline only). */
+  textareaRef?: Ref<HTMLTextAreaElement>
 }
 
 /** A labelled input or textarea whose error is announced through aria-describedby. */
-export function TextField({ name, label, value, onChange, error, multiline, rows }: Props) {
+export function TextField({ name, label, value, onChange, error, multiline, rows, textareaRef }: Props) {
   const id = `${useId()}-${name}`
   const props = {
     id,
@@ -24,7 +26,7 @@ export function TextField({ name, label, value, onChange, error, multiline, rows
     <div className="field">
       <label htmlFor={id}>{label}</label>
       {multiline ? (
-        <textarea {...props} rows={rows ?? 4} onChange={(e) => onChange(e.target.value)} />
+        <textarea ref={textareaRef} {...props} rows={rows ?? 4} onChange={(e) => onChange(e.target.value)} />
       ) : (
         <input {...props} type="text" onChange={(e) => onChange(e.target.value)} />
       )}
