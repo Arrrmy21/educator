@@ -21,9 +21,11 @@ var fixedTime = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 
 // memStore is an in-memory enrollment.Store. courses holds the published courses;
 // enrolled maps "user|course" to the enrollment time.
+// media maps "course|media" to true for media shown to students in that course.
 type memStore struct {
 	courses  map[string]bool
 	enrolled map[string]time.Time
+	media    map[string]bool
 	err      error
 }
 
@@ -66,6 +68,27 @@ func (m *memStore) Exists(_ context.Context, userID, courseID string) (bool, err
 	return ok, nil
 }
 
+func (m *memStore) ExistsWithMedia(ctx context.Context, userID, courseID, mediaID string) (bool, error) {
+	ok, err := m.Exists(ctx, userID, courseID)
+	return ok && m.media[courseID+"|"+mediaID], err
+}
+
+func (m *memStore) EnrolledWithMedia(_ context.Context, userID, mediaID string) (bool, error) {
+	if m.err != nil {
+		return false, m.err
+	}
+	if userID == "bad" {
+		return false, enrollment.ErrInvalidUser
+	}
+	for key := range m.media {
+		courseID, id, _ := strings.Cut(key, "|")
+		if _, enrolled := m.enrolled[userID+"|"+courseID]; enrolled && id == mediaID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 type server struct {
 	mux   *http.ServeMux
 	store *memStore
@@ -76,6 +99,7 @@ func newServer(t *testing.T) server {
 	store := &memStore{
 		courses:  map[string]bool{"c1": true, "c2": true},
 		enrolled: map[string]time.Time{"u1|c2": fixedTime.Add(-time.Hour)},
+		media:    map[string]bool{"c1|m1": true, "c2|m2": true},
 	}
 	mux := http.NewServeMux()
 	resp := httpx.NewResponder(apierr.Map, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -202,6 +226,12 @@ func TestCheck(t *testing.T) {
 		// Not 401: the gateway would pass that on as "unauthenticated", and the web client
 		// would refresh and retry. 400 makes the gateway fail closed with a 503.
 		{"malformed user", "?user_id=bad&course_id=c2", http.StatusBadRequest},
+		{"stream: media of the course", "?user_id=u1&course_id=c2&media_id=m2", http.StatusNoContent},
+		// Enrollment in c2 must not unlock c1's video through a c2 URL.
+		{"stream: media of another course", "?user_id=u1&course_id=c2&media_id=m1", http.StatusForbidden},
+		{"stream: media of a course not enrolled in", "?user_id=u1&course_id=c1&media_id=m1", http.StatusForbidden},
+		{"stream: empty media", "?user_id=u1&course_id=c2&media_id=", http.StatusForbidden},
+		{"stream: malformed user", "?user_id=bad&course_id=c2&media_id=m2", http.StatusBadRequest},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -214,11 +244,44 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+func TestMediaAccess(t *testing.T) {
+	tests := []struct {
+		name       string
+		query      string
+		wantStatus int
+	}{
+		{"enrolled in a course showing it", "?user_id=u1&role=student&media_id=m2", http.StatusNoContent},
+		{"shown only in a course not enrolled in", "?user_id=u1&role=student&media_id=m1", http.StatusForbidden},
+		{"not attached anywhere", "?user_id=u1&role=student&media_id=m9", http.StatusForbidden},
+		{"no role is a student", "?user_id=u1&media_id=m1", http.StatusForbidden},
+		{"admin sees any item", "?user_id=u2&role=admin&media_id=m9", http.StatusNoContent},
+		{"role is case-sensitive", "?user_id=u2&role=Admin&media_id=m9", http.StatusForbidden},
+		{"missing user", "?role=admin&media_id=m1", http.StatusBadRequest},
+		{"missing media", "?user_id=u1&role=student", http.StatusBadRequest},
+		{"malformed user", "?user_id=bad&role=student&media_id=m2", http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := newServer(t).do(http.MethodGet, "/internal/media-access"+tt.query, "")
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d; body %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			if tt.wantStatus == http.StatusForbidden {
+				if code := codeOf(t, rec); code != "not_enrolled" {
+					t.Errorf("code = %q, want not_enrolled", code)
+				}
+			}
+		})
+	}
+}
+
 func TestStoreFailureIsOpaque(t *testing.T) {
 	for _, c := range []struct{ method, path string }{
 		{http.MethodPost, "/courses/c1/enroll"},
 		{http.MethodGet, "/courses/c1/enrollment"},
 		{http.MethodGet, "/internal/enrollment-check?user_id=u1&course_id=c1"},
+		{http.MethodGet, "/internal/enrollment-check?user_id=u1&course_id=c1&media_id=m1"},
+		{http.MethodGet, "/internal/media-access?user_id=u1&role=student&media_id=m1"},
 	} {
 		t.Run(c.path, func(t *testing.T) {
 			s := newServer(t)

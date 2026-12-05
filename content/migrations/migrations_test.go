@@ -144,6 +144,38 @@ func TestCoursesMigration(t *testing.T) {
 		}
 	})
 
+	t.Run("lesson media and media cache", func(t *testing.T) {
+		var lessonID string
+		err := pool.QueryRow(ctx, `
+			WITH c AS (INSERT INTO courses (title) VALUES ('Go') RETURNING id)
+			INSERT INTO lessons (course_id, title, sort_order) SELECT id, 'Intro', 0 FROM c RETURNING id`).Scan(&lessonID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const mediaID = "44444444-4444-4444-4444-444444444444"
+		if _, err := pool.Exec(ctx, `INSERT INTO lesson_media (lesson_id, media_id, sort_order) VALUES ($1, $2, 0)`, lessonID, mediaID); err != nil {
+			t.Fatalf("insert lesson_media: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO media_cache (media_id, type, status) VALUES ($1, 'video', 'ready')`, mediaID); err != nil {
+			t.Fatalf("insert media_cache: %v", err)
+		}
+
+		rejected := []struct{ name, sql, code string }{
+			{"same media twice", `INSERT INTO lesson_media (lesson_id, media_id, sort_order) VALUES ('` + lessonID + `', '` + mediaID + `', 1)`, pgUniqueViolation},
+			{"unknown lesson", `INSERT INTO lesson_media (lesson_id, media_id, sort_order) VALUES ('00000000-0000-0000-0000-000000000000', '` + mediaID + `', 0)`, pgForeignKeyViolation},
+			{"negative position", `INSERT INTO lesson_media (lesson_id, media_id, sort_order) VALUES ('` + lessonID + `', '55555555-5555-5555-5555-555555555555', -1)`, pgCheckViolation},
+			{"unknown media type", `INSERT INTO media_cache (media_id, type, status) VALUES ('55555555-5555-5555-5555-555555555555', 'audio', 'ready')`, pgCheckViolation},
+			{"non-final status", `INSERT INTO media_cache (media_id, type, status) VALUES ('55555555-5555-5555-5555-555555555555', 'video', 'processing')`, pgCheckViolation},
+		}
+		for _, r := range rejected {
+			_, err := pool.Exec(ctx, r.sql)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != r.code {
+				t.Errorf("%s: err = %v, want SQLSTATE %s", r.name, err, r.code)
+			}
+		}
+	})
+
 	t.Run("catalog index", func(t *testing.T) {
 		var exists bool
 		if err := pool.QueryRow(ctx, `SELECT to_regclass('public.courses_catalog_idx') IS NOT NULL`).Scan(&exists); err != nil {

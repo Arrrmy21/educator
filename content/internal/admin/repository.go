@@ -11,7 +11,7 @@ import (
 
 	"educator/content/internal/course"
 	"educator/content/internal/keyset"
-	"educator/content/internal/lesson"
+	"educator/content/internal/lessonmedia"
 )
 
 // Repository reads all non-deleted courses and lessons from PostgreSQL (content_db).
@@ -65,13 +65,13 @@ func (r *Repository) List(ctx context.Context, cursor string, limit int) (items 
 }
 
 // Get returns a non-deleted course with all its non-deleted lessons, ordered by
-// sort_order with ties by creation, as students see them.
+// sort_order with ties by creation, as students see them, and every lesson's media.
 func (r *Repository) Get(ctx context.Context, id string) (Course, error) {
 	var uid pgtype.UUID
 	if err := uid.Scan(id); err != nil {
 		return Course{}, ErrNotFound
 	}
-	// One snapshot for both queries, so the lessons belong to the course as read.
+	// One snapshot for all queries, so lessons and media belong to the course as read.
 	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return Course{}, fmt.Errorf("admin get course: %w", err)
@@ -95,13 +95,24 @@ func (r *Repository) Get(ctx context.Context, id string) (Course, error) {
 	if err != nil {
 		return Course{}, fmt.Errorf("admin get course lessons: %w", err)
 	}
-	c.Lessons, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (lesson.Lesson, error) {
-		var l lesson.Lesson
+	c.Lessons, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (Lesson, error) {
+		var l Lesson
 		err := row.Scan(&l.ID, &l.CourseID, &l.Title, &l.Content, &l.SortOrder, &l.Status, &l.CreatedAt, &l.UpdatedAt)
 		return l, err
 	})
 	if err != nil {
 		return Course{}, fmt.Errorf("admin get course lessons: %w", err)
+	}
+	ids := make([]string, 0, len(c.Lessons))
+	for _, l := range c.Lessons {
+		ids = append(ids, l.ID)
+	}
+	media, err := lessonmedia.Load(ctx, tx, ids, false)
+	if err != nil {
+		return Course{}, fmt.Errorf("admin get course: %w", err)
+	}
+	for i := range c.Lessons {
+		c.Lessons[i].Media = media[c.Lessons[i].ID]
 	}
 	return c, nil
 }

@@ -14,6 +14,7 @@ import (
 
 	"educator/content/internal/apierr"
 	"educator/content/internal/catalog"
+	"educator/content/internal/lessonmedia"
 	"educator/pkg/httpx"
 )
 
@@ -60,7 +61,7 @@ func (m *memStore) Get(_ context.Context, id string, withContent bool) (catalog.
 	lessons := make([]catalog.Lesson, 0, len(c.Lessons))
 	for _, l := range c.Lessons {
 		if !withContent {
-			l.Content = ""
+			l.Content, l.Media = "", nil
 		}
 		lessons = append(lessons, l)
 	}
@@ -83,7 +84,7 @@ func newServer(t *testing.T) server {
 		},
 		courses: map[string]catalog.Course{
 			"c2": {ID: "c2", Title: "Go", Description: "Types", Lessons: []catalog.Lesson{
-				{ID: "l1", Title: "Intro", Content: "Hello", SortOrder: 0},
+				{ID: "l1", Title: "Intro", Content: "Hello", SortOrder: 0, Media: []lessonmedia.Media{{ID: "m1", Type: lessonmedia.TypeVideo, Status: lessonmedia.StatusReady}}},
 				{ID: "l2", Title: "Types", Content: "int, string", SortOrder: 1},
 			}},
 			"empty": {ID: "empty", Title: "Soon"},
@@ -277,9 +278,10 @@ func TestContent(t *testing.T) {
 		wantBody   string
 	}{
 		{
-			name: "lesson bodies included", id: "c2", wantStatus: http.StatusOK,
+			name: "lesson bodies and media included", id: "c2", wantStatus: http.StatusOK,
 			wantBody: `{"id":"c2","title":"Go","description":"Types","lessons":[` +
-				`{"id":"l1","title":"Intro","content":"Hello","sort_order":0},{"id":"l2","title":"Types","content":"int, string","sort_order":1}]}`,
+				`{"id":"l1","title":"Intro","content":"Hello","sort_order":0,"media":[{"id":"m1","type":"video","status":"ready"}]},` +
+				`{"id":"l2","title":"Types","content":"int, string","sort_order":1,"media":[]}]}`,
 		},
 		{
 			name: "no lessons is an empty array", id: "empty", wantStatus: http.StatusOK,

@@ -290,16 +290,53 @@ Content-Disposition: form-data; name="title"
 no file here
 --EducatorBoundary--
 
-### Thumbnail — the image itself, or a frame of a ready video (409 media_not_ready while processing)
+### Thumbnail — the image itself, or a frame of a ready video (409 media_not_ready while processing).
+### Admins see any item; other users only one attached to a published lesson of a course
+### they are enrolled in (403 not_enrolled otherwise)
 GET {{host}}/media/{{media_id}}/thumbnail
 Authorization: Bearer {{access_token}}
 
-### HLS playlist of a ready video — needs enrollment in the course in the path
-### (403 not_enrolled otherwise). Upload an MP4 above first. Segments resolve relative
+### HLS playlist of a ready video — needs enrollment in the course in the path, and the
+### video attached to a published lesson of it (403 not_enrolled otherwise; admins too). Upload an MP4 above first. Segments resolve relative
 ### to it: {{host}}/media/courses/{{course_id}}/{{media_id}}/stream/seg_00000.ts
 GET {{host}}/media/courses/{{course_id}}/{{media_id}}/stream/index.m3u8
 Authorization: Bearer {{access_token}}
 
 ### First segment
 GET {{host}}/media/courses/{{course_id}}/{{media_id}}/stream/seg_00000.ts
+Authorization: Bearer {{access_token}}
+
+### ---- Lesson media (admin only) ----
+### Needs a lesson that is not deleted and the media_id saved by Upload: run the course and
+### lesson create requests above again if you ran the delete requests.
+
+### Attach the uploaded media to the lesson — 201 {"id", "type", "status"}; type is null
+### and status processing until Content receives media.processed
+POST {{host}}/content/lessons/{{lesson_id}}/media
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"media_id": "{{media_id}}"}
+
+### Attach it again — 409 media_already_attached
+POST {{host}}/content/lessons/{{lesson_id}}/media
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"media_id": "{{media_id}}"}
+
+### Reorder — 200 {"media": [...]}; media_ids must list exactly the attached items
+### (409 media_list_mismatch otherwise)
+PUT {{host}}/content/lessons/{{lesson_id}}/media
+Authorization: Bearer {{access_token}}
+Content-Type: application/json
+
+{"media_ids": ["{{media_id}}"]}
+
+### The admin view lists every lesson's media with its status
+GET {{host}}/content/admin/courses/{{course_id}}
+Authorization: Bearer {{access_token}}
+
+### Detach — 204 (the file stays in Media); again — 404 media_not_attached
+DELETE {{host}}/content/lessons/{{lesson_id}}/media/{{media_id}}
 Authorization: Bearer {{access_token}}

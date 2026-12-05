@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"educator/content/internal/keyset"
+	"educator/content/internal/lessonmedia"
 )
 
 // Repository reads published courses and lessons from PostgreSQL (content_db).
@@ -62,15 +63,20 @@ func (r *Repository) List(ctx context.Context, cursor string, limit int) (items 
 }
 
 // Get returns a published course with its published lessons, ordered by sort_order with
-// ties by creation. Lesson bodies are loaded only withContent, so a preview does not
-// read them.
+// ties by creation. Lesson bodies and ready media are loaded only withContent, so a
+// preview does not read them.
 func (r *Repository) Get(ctx context.Context, id string, withContent bool) (Course, error) {
 	var uid pgtype.UUID
 	if err := uid.Scan(id); err != nil {
 		return Course{}, ErrNotFound
 	}
-	// One statement, so the course and its lessons come from the same snapshot.
-	rows, err := r.db.Query(ctx, `
+	// One snapshot, so the lessons belong to the course and the media to the lessons as read.
+	tx, err := r.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return Course{}, fmt.Errorf("get course: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rows, err := tx.Query(ctx, `
 		SELECT c.id, c.title, c.description,
 		       l.id, l.title, CASE WHEN $2 THEN l.content ELSE '' END, l.sort_order
 		FROM courses c
@@ -104,6 +110,20 @@ func (r *Repository) Get(ctx context.Context, id string, withContent bool) (Cour
 	}
 	if !found {
 		return Course{}, ErrNotFound
+	}
+	if !withContent {
+		return c, nil
+	}
+	ids := make([]string, 0, len(c.Lessons))
+	for _, l := range c.Lessons {
+		ids = append(ids, l.ID)
+	}
+	media, err := lessonmedia.Load(ctx, tx, ids, true)
+	if err != nil {
+		return Course{}, fmt.Errorf("get course: %w", err)
+	}
+	for i := range c.Lessons {
+		c.Lessons[i].Media = media[c.Lessons[i].ID]
 	}
 	return c, nil
 }

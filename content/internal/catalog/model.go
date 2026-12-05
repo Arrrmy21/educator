@@ -6,6 +6,8 @@ package catalog
 import (
 	"errors"
 	"time"
+
+	"educator/content/internal/lessonmedia"
 )
 
 // Summary is a published course as it appears in the course list.
@@ -24,12 +26,14 @@ type Course struct {
 	Lessons     []Lesson
 }
 
-// Lesson is a published lesson. Content is empty when the course was loaded for a preview.
+// Lesson is a published lesson. Content and Media are empty when the course was loaded
+// for a preview. Media holds only ready items.
 type Lesson struct {
 	ID        string
 	Title     string
 	Content   string
 	SortOrder int
+	Media     []lessonmedia.Media
 }
 
 var (
@@ -84,19 +88,22 @@ type ContentView struct {
 	Lessons     []LessonView `json:"lessons"`
 }
 
-// LessonView is the JSON form of a lesson with its body.
+// LessonView is the JSON form of a lesson with its body and ready media.
 type LessonView struct {
-	ID        string `json:"id"`
-	Title     string `json:"title"`
-	Content   string `json:"content"`
-	SortOrder int    `json:"sort_order"`
+	ID        string             `json:"id"`
+	Title     string             `json:"title"`
+	Content   string             `json:"content"`
+	SortOrder int                `json:"sort_order"`
+	Media     []lessonmedia.View `json:"media"`
 }
 
 // NewContentView returns the full-content JSON form of c.
 func NewContentView(c Course) ContentView {
 	v := ContentView{ID: c.ID, Title: c.Title, Description: c.Description, Lessons: []LessonView{}}
 	for _, l := range c.Lessons {
-		v.Lessons = append(v.Lessons, LessonView(l))
+		v.Lessons = append(v.Lessons, LessonView{
+			ID: l.ID, Title: l.Title, Content: l.Content, SortOrder: l.SortOrder, Media: lessonmedia.NewViews(l.Media),
+		})
 	}
 	return v
 }

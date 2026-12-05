@@ -36,7 +36,7 @@
 | 027 | Web UI: progress | Web / React | 026, 016 | done |
 | 028 | Web UI: video player | Web / React | 026, 020, 030, 033 | todo |
 | 029 | Admin read API | Content / Go | 009 | done |
-| 030 | Lesson media links | Content / Go | 019b, 029 | todo |
+| 030 | Lesson media links | Content / Go | 019b, 029 | done |
 | 031 | Web UI: admin course and lesson editor | Web / React | 025, 029 | todo |
 | 032 | Web UI: admin media upload | Web / React | 031, 018, 030 | todo |
 | 033 | Web UI: authenticated media images | Web / React + Gateway | 026, 020 | todo |
@@ -416,13 +416,13 @@
 **Dependencies**: 019b, 029
 **Description**: Content owns which media a lesson shows ([ADR-0006](adr/0006-admin-web-pages.md)). The admin attaches an uploaded media ID to a lesson; Content learns each item's type and status from `media.processed`.
 **Acceptance criteria**:
-- [ ] Migration creates `lesson_media` (lesson_id, media_id, sort_order; one row per lesson and media) and `media_cache` (media_id, type, status)
-- [ ] `POST /lessons/{id}/media` (`{"media_id"}`) — admin only; 404 for a missing or deleted lesson; attaching the same media twice is a 409
-- [ ] `DELETE /lessons/{id}/media/{mediaId}` and a reorder endpoint — admin only
-- [ ] Consumer for `media.processed` upserts `media_cache` (idempotent; failing records go to the DLT per AGENTS.md)
-- [ ] `GET /admin/courses/{id}` and `GET /courses/{id}/content` list each lesson's media (ID, type, status; `processing` while no event has arrived); students see only `ready` media
-- [ ] The streaming enrollment check (task 020's `/media/courses/{courseId}/{mediaId}/stream/...`) also verifies the media is attached to a lesson of that course, so enrollment in one course does not unlock another course's videos. Also decide how lesson images are protected: `/media/{id}/thumbnail` serves an image to any logged-in user
-- [ ] Unit, repository and consumer tests; requests in `api.http`
+- [x] Migration creates `lesson_media` (lesson_id, media_id, sort_order; one row per lesson and media) and `media_cache` (media_id, type, status)
+- [x] `POST /lessons/{id}/media` (`{"media_id"}`) — admin only; 404 for a missing or deleted lesson; attaching the same media twice is a 409
+- [x] `DELETE /lessons/{id}/media/{mediaId}` and a reorder endpoint — admin only
+- [x] Consumer for `media.processed` upserts `media_cache` (idempotent; failing records go to the DLT per AGENTS.md)
+- [x] `GET /admin/courses/{id}` and `GET /courses/{id}/content` list each lesson's media (ID, type, status; `processing` while no event has arrived); students see only `ready` media
+- [x] The streaming enrollment check (task 020's `/media/courses/{courseId}/{mediaId}/stream/...`) also verifies the media is attached to a lesson of that course, so enrollment in one course does not unlock another course's videos. Also decide how lesson images are protected: `/media/{id}/thumbnail` serves an image to any logged-in user
+- [x] Unit, repository and consumer tests; requests in `api.http`
 
 ### Task 031: Web UI — admin course and lesson editor
 **Service**: Web / React

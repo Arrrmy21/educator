@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"educator/content/internal/catalog"
+	"educator/content/internal/lessonmedia"
 	"educator/content/migrations"
 	"educator/pkg/testdb"
 )
@@ -167,7 +168,42 @@ func TestRepositoryGet(t *testing.T) {
 		}
 	})
 
-	t.Run("preview has no bodies", func(t *testing.T) {
+	const (
+		readyVideo = "11111111-1111-1111-1111-111111111111"
+		readyImage = "22222222-2222-2222-2222-222222222222"
+		failed     = "33333333-3333-3333-3333-333333333333"
+		pending    = "44444444-4444-4444-4444-444444444444"
+	)
+	for _, q := range []string{
+		`INSERT INTO lesson_media (lesson_id, media_id, sort_order) VALUES
+			('` + first + `', '` + readyImage + `', 1), ('` + first + `', '` + readyVideo + `', 0),
+			('` + first + `', '` + failed + `', 2), ('` + first + `', '` + pending + `', 3)`,
+		`INSERT INTO media_cache (media_id, type, status) VALUES
+			('` + readyVideo + `', 'video', 'ready'), ('` + readyImage + `', 'image', 'ready'), ('` + failed + `', 'video', 'failed')`,
+	} {
+		if _, err := db.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("content has only ready media, in order", func(t *testing.T) {
+		c, err := repo.Get(ctx, course, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []lessonmedia.Media{
+			{ID: readyVideo, Type: lessonmedia.TypeVideo, Status: lessonmedia.StatusReady},
+			{ID: readyImage, Type: lessonmedia.TypeImage, Status: lessonmedia.StatusReady},
+		}
+		if got := c.Lessons[0].Media; !slices.Equal(got, want) {
+			t.Errorf("media = %+v, want %+v", got, want)
+		}
+		if got := c.Lessons[1].Media; len(got) != 0 {
+			t.Errorf("second lesson media = %+v, want none", got)
+		}
+	})
+
+	t.Run("preview has no bodies or media", func(t *testing.T) {
 		c, err := repo.Get(ctx, course, false)
 		if err != nil {
 			t.Fatal(err)
@@ -176,8 +212,8 @@ func TestRepositoryGet(t *testing.T) {
 			t.Fatalf("lessons = %v, want %v", got, wantIDs)
 		}
 		for _, l := range c.Lessons {
-			if l.Content != "" || l.Title == "" {
-				t.Errorf("lesson = %+v, want title and no content", l)
+			if l.Content != "" || l.Title == "" || l.Media != nil {
+				t.Errorf("lesson = %+v, want title, no content and no media", l)
 			}
 		}
 	})

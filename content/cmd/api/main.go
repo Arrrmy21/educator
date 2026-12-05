@@ -23,6 +23,7 @@ import (
 	"educator/content/internal/course"
 	"educator/content/internal/enrollment"
 	"educator/content/internal/lesson"
+	"educator/content/internal/lessonmedia"
 	"educator/content/migrations"
 	"educator/pkg/health"
 	"educator/pkg/httpx"
@@ -74,7 +75,7 @@ func run(log *slog.Logger, level *slog.LevelVar) error {
 		return err
 	}
 	defer kcl.Close()
-	consumer, err := kafka.NewConsumer(cfg.KafkaBrokers, consumerGroup, kafka.TopicLessonCompleted)
+	consumer, err := kafka.NewConsumer(cfg.KafkaBrokers, consumerGroup, kafka.TopicLessonCompleted, kafka.TopicMediaProcessed)
 	if err != nil {
 		return err
 	}
@@ -108,9 +109,11 @@ func run(log *slog.Logger, level *slog.LevelVar) error {
 	// After migrations: both need their tables.
 	bg.Go(func() { outbox.NewRelay(db, kcl, log, relayInterval, relayBatch).Run(bgCtx) })
 	completions := completion.NewService(completion.NewRepository(db))
+	lessonMedia := lessonmedia.NewService(lessonmedia.NewRepository(db))
 	bg.Go(func() {
 		kafka.Consume(bgCtx, consumer, log, kafka.Options{DeadLetterTopic: kafka.DeadLetterTopic(consumerGroup)}, map[string]kafka.Handler{
 			kafka.TopicLessonCompleted: kafka.HandlerFor(completions.HandleLessonCompleted),
+			kafka.TopicMediaProcessed:  kafka.HandlerFor(lessonMedia.HandleMediaProcessed),
 		})
 	})
 
@@ -134,6 +137,7 @@ func run(log *slog.Logger, level *slog.LevelVar) error {
 	resp := httpx.NewResponder(apierr.Map, log)
 	course.NewHandler(course.NewService(course.NewRepository(db)), resp).Register(mux)
 	lesson.NewHandler(lesson.NewService(lesson.NewRepository(db)), resp).Register(mux)
+	lessonmedia.NewHandler(lessonMedia, resp).Register(mux)
 	catalog.NewHandler(catalog.NewService(catalog.NewRepository(db)), resp).Register(mux)
 	enrollment.NewHandler(enrollment.NewService(enrollment.NewRepository(db)), resp).Register(mux)
 	admin.NewHandler(admin.NewService(admin.NewRepository(db)), resp).Register(mux)

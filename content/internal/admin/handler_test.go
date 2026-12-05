@@ -17,6 +17,7 @@ import (
 	"educator/content/internal/apierr"
 	"educator/content/internal/course"
 	"educator/content/internal/lesson"
+	"educator/content/internal/lessonmedia"
 	"educator/pkg/httpx"
 )
 
@@ -80,9 +81,13 @@ func newStore() *memStore {
 			{ID: "c1", Title: "SQL", Status: course.StatusPublished, CreatedAt: created, UpdatedAt: created},
 		},
 		courses: map[string]admin.Course{
-			"c2": {Course: draft, Lessons: []lesson.Lesson{
-				{ID: "l1", CourseID: "c2", Title: "Intro", Content: "Hello", SortOrder: 0, Status: lesson.StatusPublished, CreatedAt: created, UpdatedAt: created},
-				{ID: "l2", CourseID: "c2", Title: "Types", Content: "int, string", SortOrder: 1, Status: lesson.StatusDraft, CreatedAt: created, UpdatedAt: created},
+			"c2": {Course: draft, Lessons: []admin.Lesson{
+				{Lesson: lesson.Lesson{ID: "l1", CourseID: "c2", Title: "Intro", Content: "Hello", SortOrder: 0, Status: lesson.StatusPublished, CreatedAt: created, UpdatedAt: created},
+					Media: []lessonmedia.Media{
+						{ID: "m1", Type: lessonmedia.TypeVideo, Status: lessonmedia.StatusReady},
+						{ID: "m2", Status: lessonmedia.StatusProcessing},
+					}},
+				{Lesson: lesson.Lesson{ID: "l2", CourseID: "c2", Title: "Types", Content: "int, string", SortOrder: 1, Status: lesson.StatusDraft, CreatedAt: created, UpdatedAt: created}},
 			}},
 			"empty": {Course: course.Course{ID: "empty", Title: "Soon", Status: course.StatusDraft, CreatedAt: created, UpdatedAt: created}},
 		},
@@ -225,6 +230,28 @@ func TestGet(t *testing.T) {
 		}
 		if l := got.Lessons[1]; l.ID != "l2" || l.Content != "int, string" || l.Status != lesson.StatusDraft || l.CourseID != "c2" {
 			t.Errorf("lesson = %+v", l)
+		}
+	})
+
+	t.Run("media of every status, type null while unknown", func(t *testing.T) {
+		rec := do(newServer(newStore()), "/admin/courses/c2", "admin")
+		var body struct {
+			Lessons []struct {
+				Media []map[string]any `json:"media"`
+			} `json:"lessons"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		media := body.Lessons[0].Media
+		if len(media) != 2 || media[0]["id"] != "m1" || media[0]["type"] != "video" || media[0]["status"] != "ready" {
+			t.Fatalf("media = %v", media)
+		}
+		if typ, ok := media[1]["type"]; !ok || typ != nil || media[1]["status"] != "processing" {
+			t.Errorf("unknown item = %v, want type null and processing", media[1])
+		}
+		if m := body.Lessons[1].Media; m == nil || len(m) != 0 {
+			t.Errorf("lesson without media: media = %#v, want []", m)
 		}
 	})
 

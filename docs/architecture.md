@@ -91,9 +91,8 @@ erDiagram
     }
 
     lesson_media {
-        uuid id PK
-        uuid lesson_id FK
-        uuid media_id
+        uuid lesson_id PK,FK
+        uuid media_id PK
         int sort_order
     }
 
@@ -159,7 +158,7 @@ All list endpoints use cursor-based pagination: `?cursor=<opaque>&limit=<n>` (de
 |--------|------|------|-------------|
 | GET | /courses | yes | List published courses (paginated) |
 | GET | /courses/:id | yes | Get course preview (title, description, lesson titles, lesson count) |
-| GET | /courses/:id/content | enrolled | Get full course content (lesson bodies, media links) |
+| GET | /courses/:id/content | enrolled | Get full course content: lesson bodies and each lesson's `ready` media (`id`, `type`, `status`) |
 | POST | /courses | admin | Create a course |
 | PUT | /courses/:id | admin | Update a course |
 | DELETE | /courses/:id | admin | Delete a course |
@@ -167,9 +166,10 @@ All list endpoints use cursor-based pagination: `?cursor=<opaque>&limit=<n>` (de
 | PUT | /lessons/:id | admin | Update a lesson |
 | DELETE | /lessons/:id | admin | Delete a lesson |
 | GET | /admin/courses | admin | List all non-deleted courses in any status (paginated) |
-| GET | /admin/courses/:id | admin | Get a course with all non-deleted lessons, drafts and bodies included |
-| POST | /lessons/:id/media | admin | Attach an uploaded media item (`{"media_id"}`) to a lesson |
-| DELETE | /lessons/:id/media/:mediaId | admin | Detach a media item from a lesson |
+| GET | /admin/courses/:id | admin | Get a course with all non-deleted lessons, drafts, bodies and media of any status included (`type` null and status `processing` until `media.processed` arrives) |
+| POST | /lessons/:id/media | admin | Attach an uploaded media item (`{"media_id"}`) after the lesson's last one; 409 `media_already_attached` |
+| PUT | /lessons/:id/media | admin | Reorder a lesson's media (`{"media_ids": [...]}`, exactly the attached items; 409 `media_list_mismatch` otherwise) |
+| DELETE | /lessons/:id/media/:mediaId | admin | Detach a media item from a lesson (the file stays in Media) |
 | POST | /courses/:id/enroll | yes | Enroll in a course |
 | GET | /courses/:id/enrollment | yes | Check enrollment status |
 | GET | /health | no | Liveness check |
@@ -185,8 +185,8 @@ Upload constraints: max file size 2 GB, accepted types: `video/mp4`, `image/jpeg
 |--------|------|------|-------------|
 | POST | /media/upload | admin | Upload a file (returns media ID, processing is async) |
 | GET | /media/:id | yes | Get media metadata |
-| GET | /media/courses/:courseId/:id/stream/{index.m3u8,seg_NNNNN.ts} | enrolled | Stream video via HLS; the gateway checks enrollment in `courseId` (`X-Enrollment-Verified`). Segments are `immutable`, the playlist cached for 60 s; 409 `media_not_ready` while processing |
-| GET | /media/:id/thumbnail | yes | Get the image, or the thumbnail of a ready video (`immutable`) |
+| GET | /media/courses/:courseId/:id/stream/{index.m3u8,seg_NNNNN.ts} | enrolled | Stream video via HLS; the gateway checks enrollment in `courseId` and that the media is on a published lesson of it (Content's `/internal/enrollment-check?media_id=`, `X-Enrollment-Verified`). Segments are `immutable`, the playlist cached for 60 s; 409 `media_not_ready` while processing |
+| GET | /media/:id/thumbnail | enrolled or admin | Get the image, or the thumbnail of a ready video (`immutable`); the gateway lets admins through, and other users only if enrolled in a course that shows the item on a published lesson (Content's `/internal/media-access`) |
 | GET | /health | no | Liveness check |
 | GET | /ready | no | Readiness check (MinIO, Kafka connectivity) |
 

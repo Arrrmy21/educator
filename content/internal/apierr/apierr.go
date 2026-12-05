@@ -11,6 +11,7 @@ import (
 	"educator/content/internal/course"
 	"educator/content/internal/enrollment"
 	"educator/content/internal/lesson"
+	"educator/content/internal/lessonmedia"
 	"educator/pkg/httpx"
 	"educator/pkg/validation"
 )
@@ -32,6 +33,12 @@ func Map(err error) (*httpx.Problem, bool) {
 		return &httpx.Problem{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "missing or invalid user identity"}, true
 	case errors.Is(err, lesson.ErrNotFound):
 		return &httpx.Problem{Status: http.StatusNotFound, Code: "lesson_not_found", Message: "lesson not found"}, true
+	case errors.Is(err, lessonmedia.ErrAlreadyAttached):
+		return &httpx.Problem{Status: http.StatusConflict, Code: "media_already_attached", Message: "the media is already attached to this lesson"}, true
+	case errors.Is(err, lessonmedia.ErrNotAttached):
+		return &httpx.Problem{Status: http.StatusNotFound, Code: "media_not_attached", Message: "the media is not attached to this lesson"}, true
+	case errors.Is(err, lessonmedia.ErrListMismatch):
+		return &httpx.Problem{Status: http.StatusConflict, Code: "media_list_mismatch", Message: "media_ids must list each media item attached to the lesson exactly once"}, true
 	}
 	return nil, false
 }

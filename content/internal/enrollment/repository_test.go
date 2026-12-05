@@ -174,6 +174,104 @@ func TestRepository(t *testing.T) {
 		}
 	})
 
+	t.Run("media checks", func(t *testing.T) {
+		const media = "33333333-3333-3333-3333-333333333333"
+		visible := newCourse(t, db, "published", false)
+		lessonOf := func(courseID, status string, deleted bool) string {
+			t.Helper()
+			var id string
+			err := db.QueryRow(ctx, `
+				INSERT INTO lessons (course_id, title, sort_order, status, deleted_at)
+				VALUES ($1, 'L', 0, $2, CASE WHEN $3 THEN now() END) RETURNING id`, courseID, status, deleted).Scan(&id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
+		attach := func(lessonID, mediaID string) {
+			t.Helper()
+			if _, err := db.Exec(ctx, `INSERT INTO lesson_media (lesson_id, media_id, sort_order) VALUES ($1, $2, 0)`, lessonID, mediaID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		enroll := func(courseID string) {
+			t.Helper()
+			if _, err := db.Exec(ctx, `INSERT INTO enrollments (user_id, course_id) VALUES ($1, $2)`, user, courseID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		attach(lessonOf(visible, "published", false), media)
+		enroll(visible)
+		// Each hidden case shows its own media item in a course the user is enrolled in.
+		hidden := map[string]string{}
+		for name, setup := range map[string]struct {
+			courseStatus  string
+			courseDeleted bool
+			lessonStatus  string
+			lessonDeleted bool
+		}{
+			"draft lesson":       {"published", false, "draft", false},
+			"deleted lesson":     {"published", false, "published", true},
+			"unpublished course": {"draft", false, "published", false},
+			"deleted course":     {"published", true, "published", false},
+		} {
+			c := newCourse(t, db, "published", false)
+			l := lessonOf(c, setup.lessonStatus, setup.lessonDeleted)
+			enroll(c)
+			if _, err := db.Exec(ctx, `UPDATE courses SET status = $2, deleted_at = CASE WHEN $3 THEN now() END WHERE id = $1`,
+				c, setup.courseStatus, setup.courseDeleted); err != nil {
+				t.Fatal(err)
+			}
+			var m string
+			if err := db.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&m); err != nil {
+				t.Fatal(err)
+			}
+			attach(l, m)
+			hidden[name] = c + "|" + m
+		}
+		notEnrolled := newCourse(t, db, "published", false)
+		const otherMedia = "44444444-4444-4444-4444-444444444444"
+		attach(lessonOf(notEnrolled, "published", false), otherMedia)
+
+		tests := []struct {
+			name                    string
+			userID, courseID, media string
+			wantStream, wantView    bool
+		}{
+			{"visible media of the course", user, visible, media, true, true},
+			{"other user", other, visible, media, false, false},
+			{"media of a course not enrolled in", user, visible, otherMedia, false, false},
+			{"course not enrolled in", user, notEnrolled, otherMedia, false, false},
+			{"unattached media", user, visible, "55555555-5555-5555-5555-555555555555", false, false},
+			{"malformed media", user, visible, "m1", false, false},
+			{"malformed course", user, "c1", media, false, true},
+		}
+		for name, key := range hidden {
+			c, m, _ := strings.Cut(key, "|")
+			tests = append(tests, struct {
+				name                    string
+				userID, courseID, media string
+				wantStream, wantView    bool
+			}{name, user, c, m, false, false})
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				if ok, err := repo.ExistsWithMedia(ctx, tt.userID, tt.courseID, tt.media); err != nil || ok != tt.wantStream {
+					t.Errorf("ExistsWithMedia = %v, %v; want %v", ok, err, tt.wantStream)
+				}
+				if ok, err := repo.EnrolledWithMedia(ctx, tt.userID, tt.media); err != nil || ok != tt.wantView {
+					t.Errorf("EnrolledWithMedia = %v, %v; want %v", ok, err, tt.wantView)
+				}
+			})
+		}
+		if _, err := repo.ExistsWithMedia(ctx, "u1", visible, media); !errors.Is(err, enrollment.ErrInvalidUser) {
+			t.Errorf("ExistsWithMedia malformed user: err = %v, want ErrInvalidUser", err)
+		}
+		if _, err := repo.EnrolledWithMedia(ctx, "u1", media); !errors.Is(err, enrollment.ErrInvalidUser) {
+			t.Errorf("EnrolledWithMedia malformed user: err = %v, want ErrInvalidUser", err)
+		}
+	})
+
 	t.Run("malformed user ID", func(t *testing.T) {
 		if _, err := repo.Create(ctx, "u1", course); !errors.Is(err, enrollment.ErrInvalidUser) {
 			t.Errorf("Create err = %v, want ErrInvalidUser", err)

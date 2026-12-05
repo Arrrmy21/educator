@@ -12,6 +12,7 @@ import (
 	"educator/content/internal/admin"
 	"educator/content/internal/course"
 	"educator/content/internal/lesson"
+	"educator/content/internal/lessonmedia"
 	"educator/content/migrations"
 	"educator/pkg/testdb"
 )
@@ -140,6 +141,37 @@ func TestRepositoryGet(t *testing.T) {
 		}
 	})
 
+	t.Run("lesson media of every status in order", func(t *testing.T) {
+		const (
+			ready   = "11111111-1111-1111-1111-111111111111"
+			failed  = "22222222-2222-2222-2222-222222222222"
+			pending = "33333333-3333-3333-3333-333333333333"
+		)
+		for _, q := range []string{
+			`INSERT INTO lesson_media (lesson_id, media_id, sort_order) VALUES ('` + second + `', '` + failed + `', 1), ('` + second + `', '` + pending + `', 2), ('` + second + `', '` + ready + `', 0)`,
+			`INSERT INTO media_cache (media_id, type, status) VALUES ('` + ready + `', 'video', 'ready'), ('` + failed + `', 'image', 'failed')`,
+		} {
+			if _, err := db.Exec(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		c, err := repo.Get(ctx, draft)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []lessonmedia.Media{
+			{ID: ready, Type: lessonmedia.TypeVideo, Status: lessonmedia.StatusReady},
+			{ID: failed, Type: lessonmedia.TypeImage, Status: lessonmedia.StatusFailed},
+			{ID: pending, Status: lessonmedia.StatusProcessing},
+		}
+		if got := c.Lessons[1].Media; !slices.Equal(got, want) {
+			t.Errorf("media = %+v, want %+v", got, want)
+		}
+		if got := c.Lessons[0].Media; len(got) != 0 {
+			t.Errorf("first lesson media = %+v, want none", got)
+		}
+	})
+
 	t.Run("course without lessons", func(t *testing.T) {
 		empty := s.course("Empty", "draft", 0, false)
 		c, err := repo.Get(ctx, empty)
@@ -170,7 +202,7 @@ func courseIDs(items []course.Course) []string {
 	return out
 }
 
-func lessonIDs(lessons []lesson.Lesson) []string {
+func lessonIDs(lessons []admin.Lesson) []string {
 	out := []string{}
 	for _, l := range lessons {
 		out = append(out, l.ID)

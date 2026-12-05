@@ -3,6 +3,8 @@ package enrollment
 import (
 	"context"
 	"fmt"
+
+	"educator/pkg/identity"
 )
 
 // Store is the enrollment storage the service needs.
@@ -13,6 +15,12 @@ type Store interface {
 	Get(ctx context.Context, userID, courseID string) (*Enrollment, error)
 	// Exists reports whether the user is enrolled in the course.
 	Exists(ctx context.Context, userID, courseID string) (bool, error)
+	// ExistsWithMedia is Exists, and also requires mediaID on a lesson of the course
+	// that students can see.
+	ExistsWithMedia(ctx context.Context, userID, courseID, mediaID string) (bool, error)
+	// EnrolledWithMedia reports whether the user is enrolled in any course that shows
+	// mediaID on a lesson students can see.
+	EnrolledWithMedia(ctx context.Context, userID, mediaID string) (bool, error)
 }
 
 // Service implements enrollment.
@@ -48,6 +56,31 @@ func (s *Service) IsEnrolled(ctx context.Context, userID, courseID string) (bool
 	ok, err := s.store.Exists(ctx, userID, courseID)
 	if err != nil {
 		return false, fmt.Errorf("enrollment check: %w", err)
+	}
+	return ok, nil
+}
+
+// CanStream answers the gateway's check for an HLS file: the user must be enrolled in
+// the course, and the media must belong to it, so enrollment in one course does not
+// unlock another course's videos. Admins need enrollment too, as for course content.
+func (s *Service) CanStream(ctx context.Context, userID, courseID, mediaID string) (bool, error) {
+	ok, err := s.store.ExistsWithMedia(ctx, userID, courseID, mediaID)
+	if err != nil {
+		return false, fmt.Errorf("stream check: %w", err)
+	}
+	return ok, nil
+}
+
+// CanViewMedia answers the gateway's check for a media item's thumbnail or image, whose
+// URL names no course: admins may view any item (they attach and preview them), other
+// users only one shown in a course they are enrolled in.
+func (s *Service) CanViewMedia(ctx context.Context, userID, role, mediaID string) (bool, error) {
+	if role == identity.RoleAdmin {
+		return true, nil
+	}
+	ok, err := s.store.EnrolledWithMedia(ctx, userID, mediaID)
+	if err != nil {
+		return false, fmt.Errorf("media access check: %w", err)
 	}
 	return ok, nil
 }

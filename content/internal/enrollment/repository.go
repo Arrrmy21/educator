@@ -117,6 +117,56 @@ func (r *Repository) Exists(ctx context.Context, userID, courseID string) (bool,
 	return exists, nil
 }
 
+// Media is visible to students only on a published, active lesson of a published,
+// active course, the same rule as the course content endpoint.
+const visibleMedia = `
+	FROM lesson_media lm
+	JOIN lessons l ON l.id = lm.lesson_id AND l.status = 'published' AND l.deleted_at IS NULL
+	JOIN courses c ON c.id = l.course_id AND c.status = 'published' AND c.deleted_at IS NULL
+	JOIN enrollments e ON e.course_id = c.id`
+
+// ExistsWithMedia reports whether userID is enrolled in courseID and mediaID is attached
+// to a lesson of that course that students can see.
+func (r *Repository) ExistsWithMedia(ctx context.Context, userID, courseID, mediaID string) (bool, error) {
+	uid, cid, err := parseIDs(userID, courseID)
+	if errors.Is(err, ErrCourseNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var mid pgtype.UUID
+	if err := mid.Scan(mediaID); err != nil {
+		return false, nil
+	}
+	var ok bool
+	err = r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 `+visibleMedia+`
+		WHERE lm.media_id = $3 AND c.id = $2 AND e.user_id = $1)`, uid, cid, mid).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("check media enrollment: %w", err)
+	}
+	return ok, nil
+}
+
+// EnrolledWithMedia reports whether userID is enrolled in any course that shows mediaID
+// on a lesson students can see.
+func (r *Repository) EnrolledWithMedia(ctx context.Context, userID, mediaID string) (bool, error) {
+	var uid, mid pgtype.UUID
+	if err := uid.Scan(userID); err != nil {
+		return false, ErrInvalidUser
+	}
+	if err := mid.Scan(mediaID); err != nil {
+		return false, nil
+	}
+	var ok bool
+	err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 `+visibleMedia+`
+		WHERE lm.media_id = $2 AND e.user_id = $1)`, uid, mid).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("check media access: %w", err)
+	}
+	return ok, nil
+}
+
 // parseIDs turns the IDs into UUIDs. A malformed course ID comes from a URL and cannot
 // name a course; a malformed user ID cannot come from the gateway.
 func parseIDs(userID, courseID string) (uid, cid pgtype.UUID, err error) {

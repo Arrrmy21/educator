@@ -20,12 +20,14 @@ func NewHandler(svc *Service, resp httpx.Responder) *Handler {
 	return &Handler{svc: svc, resp: resp}
 }
 
-// Register adds the enrollment routes to mux. /internal/enrollment-check is for the
-// gateway only: it is not routable from outside (see gateway/nginx.conf).
+// Register adds the enrollment routes to mux. /internal/enrollment-check and
+// /internal/media-access are for the gateway only: they are not routable from outside
+// (see gateway/nginx.conf).
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /courses/{id}/enroll", identity.RequireUser(h.resp, h.enroll))
 	mux.HandleFunc("GET /courses/{id}/enrollment", identity.RequireUser(h.resp, h.status))
 	mux.HandleFunc("GET /internal/enrollment-check", h.check)
+	mux.HandleFunc("GET /internal/media-access", h.mediaAccess)
 }
 
 func (h *Handler) enroll(w http.ResponseWriter, r *http.Request) {
@@ -51,21 +53,52 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
 
 // check answers the gateway's auth_request subrequest: 204 lets the request through,
 // 403 is passed on to the client, and anything else makes the gateway fail closed.
+// With media_id (HLS streaming) the media must also belong to the course.
 func (h *Handler) check(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	userID, courseID := q.Get("user_id"), q.Get("course_id")
-	fields := map[string]string{}
-	if userID == "" {
-		fields["user_id"] = "is required"
+	userID, courseID, mediaID := q.Get("user_id"), q.Get("course_id"), q.Get("media_id")
+	if !h.required(w, r, map[string]string{"user_id": userID, "course_id": courseID}) {
+		return
 	}
-	if courseID == "" {
-		fields["course_id"] = "is required"
+	var (
+		ok  bool
+		err error
+	)
+	if q.Has("media_id") {
+		ok, err = h.svc.CanStream(r.Context(), userID, courseID, mediaID)
+	} else {
+		ok, err = h.svc.IsEnrolled(r.Context(), userID, courseID)
+	}
+	h.answerCheck(w, r, ok, err)
+}
+
+// mediaAccess answers the gateway's check for a media item's thumbnail, like check.
+func (h *Handler) mediaAccess(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	userID, mediaID := q.Get("user_id"), q.Get("media_id")
+	if !h.required(w, r, map[string]string{"user_id": userID, "media_id": mediaID}) {
+		return
+	}
+	ok, err := h.svc.CanViewMedia(r.Context(), userID, q.Get("role"), mediaID)
+	h.answerCheck(w, r, ok, err)
+}
+
+// required writes a 400 naming every empty parameter and reports whether all were set.
+func (h *Handler) required(w http.ResponseWriter, r *http.Request, params map[string]string) bool {
+	fields := map[string]string{}
+	for name, v := range params {
+		if v == "" {
+			fields[name] = "is required"
+		}
 	}
 	if len(fields) > 0 {
 		h.resp.Error(w, r, &validation.Error{Fields: fields})
-		return
+		return false
 	}
-	ok, err := h.svc.IsEnrolled(r.Context(), userID, courseID)
+	return true
+}
+
+func (h *Handler) answerCheck(w http.ResponseWriter, r *http.Request, ok bool, err error) {
 	if errors.Is(err, ErrInvalidUser) {
 		// Elsewhere this is a 401, which the gateway would pass on as "log in again".
 		err = &validation.Error{Fields: map[string]string{"user_id": "is invalid"}}
