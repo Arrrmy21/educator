@@ -43,7 +43,7 @@ export function AdminLessonPage() {
         <Link to="/admin">All courses</Link> / <Link to={`/admin/courses/${course.id}`}>{course.title}</Link>
       </p>
       {error !== undefined && <LoadError error={error} what="the latest version of this lesson" onRetry={refresh} />}
-      <LessonEditor key={lesson.id} lesson={lesson} refreshing={refreshing} onSaved={refresh} />
+      <LessonEditor key={lesson.id} courseId={course.id} lesson={lesson} refreshing={refreshing} onSaved={refresh} />
     </section>
   )
 }
@@ -51,7 +51,14 @@ export function AdminLessonPage() {
 const MEDIA_POLL_MS = 5000
 const ALT_PLACEHOLDER = 'Describe the image'
 
-function LessonEditor({ lesson, refreshing, onSaved }: { lesson: AdminLesson; refreshing: boolean; onSaved(): void }) {
+interface EditorProps {
+  courseId: string
+  lesson: AdminLesson
+  refreshing: boolean
+  onSaved(): void
+}
+
+function LessonEditor({ courseId, lesson, refreshing, onSaved }: EditorProps) {
   const [title, setTitle] = useState(lesson.title)
   const [content, setContent] = useState(lesson.content)
   const textarea = useRef<HTMLTextAreaElement>(null)
@@ -166,7 +173,7 @@ function LessonEditor({ lesson, refreshing, onSaved }: { lesson: AdminLesson; re
           <LessonContent content={previewContent} />
         </section>
       </div>
-      <LessonMediaPanel lessonId={lesson.id} media={lesson.media} refreshing={refreshing} onChanged={onSaved} onInsert={insertImage} />
+      <LessonMediaPanel courseId={courseId} lessonId={lesson.id} media={lesson.media} refreshing={refreshing} onChanged={onSaved} onInsert={insertImage} />
     </>
   )
 }

@@ -21,8 +21,8 @@ const content = {
   title: 'Go basics',
   description: '',
   lessons: [
-    { id: 'l1', title: 'Intro', content: 'Hello.', sort_order: 1 },
-    { id: 'l2', title: 'Types', content: 'Ints.', sort_order: 2 },
+    { id: 'l1', title: 'Intro', content: 'Hello.', sort_order: 1, media: [] },
+    { id: 'l2', title: 'Types', content: 'Ints.', sort_order: 2, media: [] },
   ],
 }
 const courseProgress = (overrides: object = {}) => ({

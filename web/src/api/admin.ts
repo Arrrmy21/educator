@@ -1,5 +1,7 @@
 import { apiRequest } from './client'
-import type { Page } from './courses'
+import type { LessonMedia, Page } from './courses'
+
+export type { LessonMedia }
 
 // Admin endpoints of the Content Service (ADR-0006). The server enforces the admin
 // role on every one of them; the UI only hides what a student could not use.
@@ -13,12 +15,6 @@ export interface AdminCourse {
   status: PublishStatus
   created_at: string
   updated_at: string
-}
-
-export interface LessonMedia {
-  id: string
-  type: 'video' | 'image' | null
-  status: 'processing' | 'ready' | 'failed'
 }
 
 /** A lesson as the lesson write endpoints return it: no media. */

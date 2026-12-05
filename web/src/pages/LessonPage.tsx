@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useParams } from 'react-router'
 import { ApiError } from '../api/client'
-import { getCourseContent } from '../api/courses'
+import { getCourseContent, type LessonMedia } from '../api/courses'
 import { describeError } from '../api/errors'
 import { getCourseProgress, recordProgress } from '../api/progress'
 import { useApi } from '../api/useApi'
 import { LessonContent } from '../lessons/LessonContent'
+import { MediaThumbnail } from '../lessons/MediaThumbnail'
+import { VideoPlayer } from '../lessons/VideoPlayer'
 import { LoadError, Loading } from './LoadError'
 
 export function LessonPage() {
@@ -81,6 +83,7 @@ export function LessonPage() {
           {lessons.map((l) => (
             <li key={l.id}>
               <NavLink to={`/courses/${course.id}/lessons/${l.id}`}>
+                <LessonThumbnail media={l.media} />
                 {l.title}
                 {completed.has(l.id) && (
                   <>
@@ -103,6 +106,14 @@ export function LessonPage() {
             <h1 ref={titleRef} tabIndex={-1}>
               {lesson.title}
             </h1>
+            {videos(lesson.media).map((m, i, all) => (
+              <VideoPlayer
+                key={m.id}
+                courseId={course.id}
+                media={m}
+                label={all.length > 1 ? `${lesson.title}, video ${i + 1}` : `${lesson.title} video`}
+              />
+            ))}
             <LessonContent content={lesson.content} />
             <CompleteLesson
               key={lesson.id}
@@ -126,6 +137,17 @@ export function LessonPage() {
       </article>
     </div>
   )
+}
+
+/** A lesson's videos, in the order the admin set; images appear in the text instead. */
+function videos(media: LessonMedia[]): LessonMedia[] {
+  return media.filter((m) => m.type === 'video')
+}
+
+/** The lesson's first ready video, as a thumbnail in the lesson list. */
+function LessonThumbnail({ media }: { media: LessonMedia[] }) {
+  const video = videos(media).find((m) => m.status === 'ready')
+  return video ? <MediaThumbnail mediaId={video.id} /> : null
 }
 
 function CompleteLesson({ lessonId, done, onDone }: { lessonId: string; done: boolean; onDone: () => void }) {

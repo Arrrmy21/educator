@@ -34,7 +34,7 @@
 | 025 | Web UI scaffold + auth pages | Web / React | 006 | done |
 | 026 | Web UI: catalog, enrollment, lessons | Web / React | 025, 011, 014 | done |
 | 027 | Web UI: progress | Web / React | 026, 016 | done |
-| 028 | Web UI: video player | Web / React | 026, 020, 030, 033 | todo |
+| 028 | Web UI: video player | Web / React | 026, 020, 030, 033 | done |
 | 029 | Admin read API | Content / Go | 009 | done |
 | 030 | Lesson media links | Content / Go | 019b, 029 | done |
 | 031 | Web UI: admin course and lesson editor | Web / React | 025, 029 | done |
@@ -396,10 +396,11 @@
 **Dependencies**: 026, 020, 030, 033
 **Description**: Play lesson videos via HLS. The lesson response lists each lesson's media with type and status (task 030); thumbnails load with the access token like lesson images (task 033).
 **Acceptance criteria**:
-- [ ] hls.js player for lesson media; native HLS fallback where supported
-- [ ] Access token added to playlist and segment requests (`xhrSetup`); refresh on 401
-- [ ] Media with status `processing` shows a placeholder instead of the player
-- [ ] Thumbnails shown in lesson lists
+- [x] hls.js player for lesson media. No native HLS fallback: the browser's own player cannot send the access token, so where hls.js cannot run a message shows instead
+- [x] Access token added to playlist and segment requests (`xhrSetup`); refresh on 401
+- [x] Media with status `processing` shows a placeholder instead of the player (students are sent only `ready` media, task 030, so this shows in the admin preview)
+- [x] Thumbnails shown in the lesson list of the lesson reader (enrolled users; the course preview cannot load them)
+- [x] Admins preview videos in the lesson editor, drafts included: the stream check lets admins play any video attached to a non-deleted lesson of the course
 
 ### Task 029: Admin read API
 **Service**: Content / Go

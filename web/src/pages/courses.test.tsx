@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import userEvent from '@testing-library/user-event'
 import { Link, MemoryRouter } from 'react-router'
@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '../App'
 import { setAccessToken } from '../api/client'
 import { apiError, authHeader, json, mockFetch, tokenResponse, type Route } from '../test/fetch'
+import FakeHls from '../test/hls'
+
+vi.mock('hls.js/light', () => import('../test/hls'))
 
 afterEach(() => setAccessToken(null))
 
@@ -30,8 +33,8 @@ const preview = {
 const content = {
   ...course(C1, 'Go basics'),
   lessons: [
-    { id: 'l2', title: 'Types', content: 'Ints and strings.', sort_order: 2 },
-    { id: 'l1', title: 'Intro', content: '# Welcome\n\nHello there.\n\n![The gopher](/media/gopher.png)', sort_order: 1 },
+    { id: 'l2', title: 'Types', content: 'Ints and strings.', sort_order: 2, media: [] },
+    { id: 'l1', title: 'Intro', content: '# Welcome\n\nHello there.\n\n![The gopher](/media/gopher.png)', sort_order: 1, media: [] },
   ],
 }
 
@@ -238,6 +241,49 @@ describe('lesson page', () => {
 
     const lessons = within(screen.getByRole('navigation', { name: 'Lessons' })).getAllByRole('link')
     expect(lessons.map((l) => l.textContent)).toEqual(['Go basics', 'Intro', 'Types'])
+  })
+
+  it('plays the lesson videos and shows video thumbnails in the lesson list', async () => {
+    FakeHls.reset()
+    const V1 = 'a1000000-0000-0000-0000-000000000001'
+    const V2 = 'a2000000-0000-0000-0000-000000000002'
+    const IMG = 'a3000000-0000-0000-0000-000000000003'
+    const ready = (id: string, type: 'video' | 'image') => ({ id, type, status: 'ready' })
+    const withVideos = {
+      ...content,
+      lessons: [
+        { ...content.lessons[0], media: [ready(V2, 'video')] },
+        { ...content.lessons[1], media: [ready(IMG, 'image'), ready(V1, 'video')] },
+      ],
+    }
+    const thumb = () => new Response('jpg', { status: 200 })
+    mockFetch({
+      ...session,
+      [CONTENT]: () => json(200, withVideos),
+      [`GET /api/v1/media/${V1}/thumbnail`]: thumb,
+      [`GET /api/v1/media/${V2}/thumbnail`]: thumb,
+    })
+    let made = 0
+    Object.defineProperty(URL, 'createObjectURL', { value: () => `blob:${++made}`, configurable: true })
+    Object.defineProperty(URL, 'revokeObjectURL', { value: () => undefined, configurable: true })
+    try {
+      renderAt(`/courses/${C1}/lessons/l1`)
+      // Only the video gets a player; images are placed in the text by the editor.
+      const video = await screen.findByLabelText('Intro video')
+      await waitFor(() => expect(FakeHls.instances).toHaveLength(1))
+      expect(FakeHls.instances[0].source).toBe(`/api/v1/media/courses/${C1}/${V1}/stream/index.m3u8`)
+      expect(FakeHls.instances[0].media).toBe(video)
+      // The player comes before the text.
+      expect(video.compareDocumentPosition(screen.getByText('Hello there.')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+      const nav = screen.getByRole('navigation', { name: 'Lessons' })
+      await waitFor(() => expect(nav.querySelectorAll('img.thumb')).toHaveLength(2))
+      // Decorative: the link is still named by the lesson title alone.
+      expect(within(nav).getByRole('link', { name: 'Types' })).toBeInTheDocument()
+    } finally {
+      Reflect.deleteProperty(URL, 'createObjectURL')
+      Reflect.deleteProperty(URL, 'revokeObjectURL')
+    }
   })
 
   it('moves to the top and focuses the title when switching lessons', async () => {

@@ -2,10 +2,12 @@ import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react'
 import { attachMedia, detachMedia, reorderMedia, type LessonMedia } from '../api/admin'
 import { ApiError } from '../api/client'
 import { checkUpload, isAbort, UPLOAD_ACCEPT, uploadMedia } from '../api/media'
+import { VideoPlayer } from '../lessons/VideoPlayer'
 import { ConfirmButton } from './ConfirmButton'
 import { actionError } from './forms'
 
 interface Props {
+  courseId: string
   lessonId: string
   media: LessonMedia[]
   /** True while the lesson is reloading: the list shown may be out of date. */
@@ -22,7 +24,7 @@ type Upload =
   | { state: 'unattached'; name: string; mediaId: string; message: string }
 
 /** Uploads files to Media, attaches them to the lesson, and manages the attached list. */
-export function LessonMediaPanel({ lessonId, media, refreshing, onChanged, onInsert }: Props) {
+export function LessonMediaPanel({ courseId, lessonId, media, refreshing, onChanged, onInsert }: Props) {
   const inputId = useId()
   const [upload, setUpload] = useState<Upload>()
   const [fileError, setFileError] = useState<string>()
@@ -31,6 +33,8 @@ export function LessonMediaPanel({ lessonId, media, refreshing, onChanged, onIns
   // The list as it was when this panel last changed it; actions wait until it reloads.
   // Background reloads (polling) do not lock, so buttons keep focus every few seconds.
   const [changedList, setChangedList] = useState<LessonMedia[]>()
+  // At most one video plays in the editor at a time.
+  const [previewing, setPreviewing] = useState<string>()
   const controller = useRef<AbortController | null>(null)
   const input = useRef<HTMLInputElement>(null)
 
@@ -165,6 +169,17 @@ export function LessonMediaPanel({ lessonId, media, refreshing, onChanged, onIns
                   <code className="hint">{m.id}</code>
                 </span>
                 <span className="actions">
+                  {m.type === 'video' && (
+                    <button
+                      type="button"
+                      className="secondary inline"
+                      aria-label={`${previewing === m.id ? 'Hide preview of' : 'Preview'} ${label}`}
+                      aria-expanded={previewing === m.id}
+                      onClick={() => setPreviewing((p) => (p === m.id ? undefined : m.id))}
+                    >
+                      {previewing === m.id ? 'Hide preview' : 'Preview'}
+                    </button>
+                  )}
                   {m.type === 'image' && m.status === 'ready' && (
                     <button type="button" className="secondary inline" aria-label={`Insert ${label} into text`} onClick={() => onInsert(m.id)}>
                       Insert into text
@@ -197,6 +212,11 @@ export function LessonMediaPanel({ lessonId, media, refreshing, onChanged, onIns
                     onConfirm={() => void run(() => detachMedia(lessonId, m.id))}
                   />
                 </span>
+                {previewing === m.id && (
+                  <div className="admin-preview">
+                    <VideoPlayer courseId={courseId} media={m} label={`${label} preview`} />
+                  </div>
+                )}
               </li>
             )
           })}

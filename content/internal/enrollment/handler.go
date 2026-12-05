@@ -53,7 +53,8 @@ func (h *Handler) status(w http.ResponseWriter, r *http.Request) {
 
 // check answers the gateway's auth_request subrequest: 204 lets the request through,
 // 403 is passed on to the client, and anything else makes the gateway fail closed.
-// With media_id (HLS streaming) the media must also belong to the course.
+// With media_id (HLS streaming) the media must also belong to the course; role (from
+// the token) lets admins preview videos of lessons students cannot see yet.
 func (h *Handler) check(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	userID, courseID, mediaID := q.Get("user_id"), q.Get("course_id"), q.Get("media_id")
@@ -65,7 +66,7 @@ func (h *Handler) check(w http.ResponseWriter, r *http.Request) {
 		err error
 	)
 	if q.Has("media_id") {
-		ok, err = h.svc.CanStream(r.Context(), userID, courseID, mediaID)
+		ok, err = h.svc.CanStream(r.Context(), userID, q.Get("role"), courseID, mediaID)
 	} else {
 		ok, err = h.svc.IsEnrolled(r.Context(), userID, courseID)
 	}

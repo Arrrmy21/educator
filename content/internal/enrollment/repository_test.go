@@ -264,6 +264,37 @@ func TestRepository(t *testing.T) {
 				}
 			})
 		}
+
+		// Admin preview: attached to the course in any status, unless deleted.
+		inCourse := []struct {
+			name     string
+			courseID string
+			media    string
+			want     bool
+		}{
+			{"published lesson", visible, media, true},
+			{"media of another course", visible, otherMedia, false},
+			{"unattached media", visible, "55555555-5555-5555-5555-555555555555", false},
+			{"malformed media", visible, "m1", false},
+			{"malformed course", "c1", media, false},
+		}
+		for name, key := range hidden {
+			c, m, _ := strings.Cut(key, "|")
+			want := name == "draft lesson" || name == "unpublished course"
+			inCourse = append(inCourse, struct {
+				name     string
+				courseID string
+				media    string
+				want     bool
+			}{name, c, m, want})
+		}
+		for _, tt := range inCourse {
+			t.Run("in course: "+tt.name, func(t *testing.T) {
+				if ok, err := repo.MediaInCourse(ctx, tt.courseID, tt.media); err != nil || ok != tt.want {
+					t.Errorf("MediaInCourse = %v, %v; want %v", ok, err, tt.want)
+				}
+			})
+		}
 		if _, err := repo.ExistsWithMedia(ctx, "u1", visible, media); !errors.Is(err, enrollment.ErrInvalidUser) {
 			t.Errorf("ExistsWithMedia malformed user: err = %v, want ErrInvalidUser", err)
 		}

@@ -178,6 +178,22 @@ function tokenExpiry(token: string): number | null {
   }
 }
 
+/** The access token to send now, for loaders that set the header themselves (the HLS player). */
+export function currentAccessToken(): string | null {
+  return accessToken
+}
+
+/**
+ * After a 401 for a request sent with `sentWith`: true when a newer token is ready to
+ * retry with (renewed here, or meanwhile by another request); false ends the session.
+ */
+export async function renewAfter401(sentWith: string | null): Promise<boolean> {
+  if (accessToken !== null && accessToken !== sentWith) return true
+  if (await refreshSession()) return true
+  sessionExpired()
+  return false
+}
+
 /**
  * Runs a request with the access token; on 401 it refreshes once and runs it again with
  * the new token. Exported for transports other than fetch, such as upload XHRs.
@@ -186,12 +202,7 @@ export async function withAuthRetry<R extends { status: number }>(attempt: (toke
   const sentWith = accessToken
   const res = await attempt(sentWith)
   if (res.status !== 401) return res
-  // Another request may have renewed the token while this one was in flight.
-  const renewed = accessToken !== null && accessToken !== sentWith ? true : await refreshSession()
-  if (!renewed) {
-    sessionExpired()
-    return res
-  }
+  if (!(await renewAfter401(sentWith))) return res
   const retried = await attempt(accessToken)
   if (retried.status === 401) {
     // A token fresh from refresh was rejected; stop instead of refreshing in a loop.

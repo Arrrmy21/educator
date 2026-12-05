@@ -21,6 +21,9 @@ type Store interface {
 	// EnrolledWithMedia reports whether the user is enrolled in any course that shows
 	// mediaID on a lesson students can see.
 	EnrolledWithMedia(ctx context.Context, userID, mediaID string) (bool, error)
+	// MediaInCourse reports whether mediaID is attached to a lesson of courseID that is
+	// not deleted, whatever the lesson's or course's status.
+	MediaInCourse(ctx context.Context, courseID, mediaID string) (bool, error)
 }
 
 // Service implements enrollment.
@@ -62,9 +65,18 @@ func (s *Service) IsEnrolled(ctx context.Context, userID, courseID string) (bool
 
 // CanStream answers the gateway's check for an HLS file: the user must be enrolled in
 // the course, and the media must belong to it, so enrollment in one course does not
-// unlock another course's videos. Admins need enrollment too, as for course content.
-func (s *Service) CanStream(ctx context.Context, userID, courseID, mediaID string) (bool, error) {
-	ok, err := s.store.ExistsWithMedia(ctx, userID, courseID, mediaID)
+// unlock another course's videos. Admins preview videos in the lesson editor, so for
+// them the media only has to be attached to a lesson of the course, drafts included.
+func (s *Service) CanStream(ctx context.Context, userID, role, courseID, mediaID string) (bool, error) {
+	var (
+		ok  bool
+		err error
+	)
+	if role == identity.RoleAdmin {
+		ok, err = s.store.MediaInCourse(ctx, courseID, mediaID)
+	} else {
+		ok, err = s.store.ExistsWithMedia(ctx, userID, courseID, mediaID)
+	}
 	if err != nil {
 		return false, fmt.Errorf("stream check: %w", err)
 	}

@@ -25,7 +25,8 @@ var fixedTime = time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 type memStore struct {
 	courses  map[string]bool
 	enrolled map[string]time.Time
-	media    map[string]bool
+	media    map[string]bool // "course|media" on a lesson students can see
+	drafts   map[string]bool // "course|media" on a lesson students cannot see
 	err      error
 }
 
@@ -73,6 +74,13 @@ func (m *memStore) ExistsWithMedia(ctx context.Context, userID, courseID, mediaI
 	return ok && m.media[courseID+"|"+mediaID], err
 }
 
+func (m *memStore) MediaInCourse(_ context.Context, courseID, mediaID string) (bool, error) {
+	if m.err != nil {
+		return false, m.err
+	}
+	return m.media[courseID+"|"+mediaID] || m.drafts[courseID+"|"+mediaID], nil
+}
+
 func (m *memStore) EnrolledWithMedia(_ context.Context, userID, mediaID string) (bool, error) {
 	if m.err != nil {
 		return false, m.err
@@ -100,6 +108,7 @@ func newServer(t *testing.T) server {
 		courses:  map[string]bool{"c1": true, "c2": true},
 		enrolled: map[string]time.Time{"u1|c2": fixedTime.Add(-time.Hour)},
 		media:    map[string]bool{"c1|m1": true, "c2|m2": true},
+		drafts:   map[string]bool{"c3|m3": true},
 	}
 	mux := http.NewServeMux()
 	resp := httpx.NewResponder(apierr.Map, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -232,6 +241,14 @@ func TestCheck(t *testing.T) {
 		{"stream: media of a course not enrolled in", "?user_id=u1&course_id=c1&media_id=m1", http.StatusForbidden},
 		{"stream: empty media", "?user_id=u1&course_id=c2&media_id=", http.StatusForbidden},
 		{"stream: malformed user", "?user_id=bad&course_id=c2&media_id=m2", http.StatusBadRequest},
+		// Admins preview videos in the editor: any lesson of the course, any status, no enrollment.
+		{"stream: admin, draft lesson", "?user_id=u2&role=admin&course_id=c3&media_id=m3", http.StatusNoContent},
+		{"stream: admin, published lesson", "?user_id=u2&role=admin&course_id=c1&media_id=m1", http.StatusNoContent},
+		{"stream: admin, media of another course", "?user_id=u2&role=admin&course_id=c1&media_id=m3", http.StatusForbidden},
+		{"stream: student, draft lesson", "?user_id=u1&role=student&course_id=c3&media_id=m3", http.StatusForbidden},
+		{"stream: role is case-sensitive", "?user_id=u2&role=Admin&course_id=c3&media_id=m3", http.StatusForbidden},
+		// Course content is not a preview: admins still need enrollment there.
+		{"admin without media_id", "?user_id=u2&role=admin&course_id=c1", http.StatusForbidden},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

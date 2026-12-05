@@ -6,7 +6,10 @@ import { App } from '../App'
 import type { AdminCourseDetail, AdminLesson, LessonMedia } from '../api/admin'
 import { setAccessToken } from '../api/client'
 import { apiError, json, mockFetch, tokenResponse, type Route } from '../test/fetch'
+import FakeHls from '../test/hls'
 import { FakeXhr, stubXhr, xhrAt } from '../test/xhr'
+
+vi.mock('hls.js/light', () => import('../test/hls'))
 
 afterEach(() => {
   setAccessToken(null)
@@ -621,6 +624,33 @@ describe('lesson media', () => {
 Last.
 
 ![Describe the image](/api/v1/media/${M1}/thumbnail)`)
+  })
+
+  it('previews a ready video of a draft lesson', async () => {
+    FakeHls.reset()
+    mockFetch({
+      ...asAdmin,
+      [ADMIN_COURSE]: () => json(200, withMedia([media(M1, 'video', 'ready'), media(M2, 'video', 'processing')])),
+      [`GET /api/v1/media/${M1}/thumbnail`]: () => apiError(404, 'media_not_found'),
+    })
+    renderAt(LESSON_PAGE)
+    const u = userEvent.setup()
+    const preview = await screen.findByRole('button', { name: 'Preview Video 1' })
+    expect(preview).toHaveAttribute('aria-expanded', 'false')
+
+    // Students get only ready videos; here a processing one shows the player's placeholder.
+    await u.click(screen.getByRole('button', { name: 'Preview Video 2' }))
+    expect(screen.getByText('This video is still being processed. Check back in a few minutes.')).toBeInTheDocument()
+    expect(FakeHls.instances).toHaveLength(0)
+
+    await u.click(preview)
+    await waitFor(() => expect(FakeHls.instances).toHaveLength(1))
+    expect(FakeHls.instances[0].source).toBe(`/api/v1/media/courses/${C1}/${M1}/stream/index.m3u8`)
+    expect(screen.getByLabelText('Video 1 preview')).toBeInTheDocument()
+
+    await u.click(screen.getByRole('button', { name: 'Hide preview of Video 1' }))
+    expect(screen.queryByLabelText('Video 1 preview')).not.toBeInTheDocument()
+    expect(FakeHls.instances[0].destroyed).toBe(true)
   })
 
   it('inserts an image at the cursor and selects its alt text', async () => {

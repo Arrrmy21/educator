@@ -518,3 +518,52 @@ button.danger {
 input[type='file'] {
   padding: 0.4rem;
 }
+
+/* Video (task 028) */
+.video {
+  margin: 0 0 1.5rem;
+}
+
+.video video,
+.video img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  border-radius: 0.4rem;
+}
+
+.video figcaption {
+  margin-top: 0.5rem;
+}
+
+.video-placeholder {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  margin: 0 0 1.5rem;
+  padding: 1rem;
+  color: var(--muted);
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: 0.4rem;
+}
+
+.lesson-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.thumb {
+  flex: none;
+  width: 3rem;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: var(--border);
+  border-radius: 0.25rem;
+}
+
+.admin-preview {
+  flex: 1 1 100%;
+}

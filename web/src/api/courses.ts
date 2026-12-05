@@ -23,11 +23,20 @@ export interface Enrollment {
   enrolled_at?: string
 }
 
+/** A media item attached to a lesson; students are sent only `ready` ones. */
+export interface LessonMedia {
+  id: string
+  /** Null until Content has heard from Media about the item. */
+  type: 'video' | 'image' | null
+  status: 'processing' | 'ready' | 'failed'
+}
+
 export interface Lesson {
   id: string
   title: string
   content: string
   sort_order: number
+  media: LessonMedia[]
 }
 
 export interface CourseContent extends CourseSummary {

@@ -167,6 +167,25 @@ func (r *Repository) EnrolledWithMedia(ctx context.Context, userID, mediaID stri
 	return ok, nil
 }
 
+// MediaInCourse reports whether mediaID is attached to a lesson of courseID, in any
+// status, as long as neither the lesson nor the course is deleted.
+func (r *Repository) MediaInCourse(ctx context.Context, courseID, mediaID string) (bool, error) {
+	var cid, mid pgtype.UUID
+	if cid.Scan(courseID) != nil || mid.Scan(mediaID) != nil {
+		return false, nil
+	}
+	var ok bool
+	err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1
+		FROM lesson_media lm
+		JOIN lessons l ON l.id = lm.lesson_id AND l.deleted_at IS NULL
+		JOIN courses c ON c.id = l.course_id AND c.deleted_at IS NULL
+		WHERE lm.media_id = $2 AND c.id = $1)`, cid, mid).Scan(&ok)
+	if err != nil {
+		return false, fmt.Errorf("check media in course: %w", err)
+	}
+	return ok, nil
+}
+
 // parseIDs turns the IDs into UUIDs. A malformed course ID comes from a URL and cannot
 // name a course; a malformed user ID cannot come from the gateway.
 func parseIDs(userID, courseID string) (uid, cid pgtype.UUID, err error) {

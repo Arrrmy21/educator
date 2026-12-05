@@ -297,7 +297,8 @@ GET {{host}}/media/{{media_id}}/thumbnail
 Authorization: Bearer {{access_token}}
 
 ### HLS playlist of a ready video — needs enrollment in the course in the path, and the
-### video attached to a published lesson of it (403 not_enrolled otherwise; admins too). Upload an MP4 above first. Segments resolve relative
+### video attached to a published lesson of it (403 not_enrolled otherwise). Admins need no enrollment and may
+### play videos of draft lessons too, as long as the video is attached to the course. Upload an MP4 above first. Segments resolve relative
 ### to it: {{host}}/media/courses/{{course_id}}/{{media_id}}/stream/seg_00000.ts
 GET {{host}}/media/courses/{{course_id}}/{{media_id}}/stream/index.m3u8
 Authorization: Bearer {{access_token}}

@@ -185,7 +185,7 @@ Upload constraints: max file size 2 GB, accepted types: `video/mp4`, `image/jpeg
 |--------|------|------|-------------|
 | POST | /media/upload | admin | Upload a file (returns media ID, processing is async) |
 | GET | /media/:id | yes | Get media metadata |
-| GET | /media/courses/:courseId/:id/stream/{index.m3u8,seg_NNNNN.ts} | enrolled | Stream video via HLS; the gateway checks enrollment in `courseId` and that the media is on a published lesson of it (Content's `/internal/enrollment-check?media_id=`, `X-Enrollment-Verified`). Segments are `immutable`, the playlist cached for 60 s; 409 `media_not_ready` while processing |
+| GET | /media/courses/:courseId/:id/stream/{index.m3u8,seg_NNNNN.ts} | enrolled | Stream video via HLS; the gateway checks enrollment in `courseId` and that the media is on a published lesson of it (Content's `/internal/enrollment-check?media_id=&role=`, `X-Enrollment-Verified`); admins need no enrollment and may play videos of draft lessons of the course (editor preview). Segments are `immutable`, the playlist cached for 60 s; 409 `media_not_ready` while processing |
 | GET | /media/:id/thumbnail | enrolled or admin | Get the image, or the thumbnail of a ready video (`immutable`); the gateway lets admins through, and other users only if enrolled in a course that shows the item on a published lesson (Content's `/internal/media-access`) |
 | GET | /health | no | Liveness check |
 | GET | /ready | no | Readiness check (MinIO, Kafka connectivity) |
