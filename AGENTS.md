@@ -79,6 +79,10 @@ npm run lint         # oxlint, warnings fail
 npm test             # Vitest + Testing Library (jsdom); npm run test:watch while developing
 ```
 
+## CI
+
+`.github/workflows/ci.yml` runs on pull requests and on pushes to `master`: per Go module `go vet`, `go test -race` (testcontainers on the runner's Docker; ffmpeg installed for media) and golangci-lint (version pinned in the workflow; keep it in step with your local one); for `web/` `npm ci`, lint, test and build. After both pass it builds the four images (`core`, `content`, `media`, `gateway`, context = repo root); on a push to `master` it pushes them to `ghcr.io/<owner>/educator-<image>` tagged `sha-<commit>` and `latest`, then runs the deploy job, a placeholder (GitHub environment `production`) until there is a server. Validate workflow changes with `docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest`.
+
 ## Run Locally
 
 ```bash

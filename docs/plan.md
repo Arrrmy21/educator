@@ -30,7 +30,7 @@
 | 022 | Observability stack | Infra | 002 | done |
 | 023a | Structured logging (slog) | All / Go | 002 | done |
 | 023b | Metrics + tracing + Grafana dashboard | All / Go | 022, 023a | done |
-| 024 | CI/CD pipeline | Infra | 002 | todo |
+| 024 | CI/CD pipeline | Infra | 002 | done |
 | 025 | Web UI scaffold + auth pages | Web / React | 006 | done |
 | 026 | Web UI: catalog, enrollment, lessons | Web / React | 025, 011, 014 | done |
 | 027 | Web UI: progress | Web / React | 026, 016 | done |
@@ -347,13 +347,13 @@
 **Dependencies**: 002
 **Description**: GitHub Actions workflow: merge to main triggers build, test, lint, push images. Deploy step is a placeholder for future server.
 **Acceptance criteria**:
-- [ ] GitHub Actions workflow on push to main
-- [ ] Builds Docker images for all services
-- [ ] Runs `go test -race ./...` for each service
-- [ ] Runs `golangci-lint` for each service
-- [ ] Builds, lints and tests `web/` once it exists (`npm ci`, `npm run lint`, `npm test`, `npm run build`)
-- [ ] Pushes images to GitHub Container Registry
-- [ ] Deploy step is a placeholder, ready to wire to a server
+- [x] GitHub Actions workflow on push to the default branch (`master`)
+- [x] Builds Docker images for all services
+- [x] Runs `go test -race ./...` for each service
+- [x] Runs `golangci-lint` for each service
+- [x] Builds, lints and tests `web/` once it exists (`npm ci`, `npm run lint`, `npm test`, `npm run build`)
+- [x] Pushes images to GitHub Container Registry
+- [x] Deploy step is a placeholder, ready to wire to a server
 
 ### Task 025: Web UI scaffold + auth pages
 **Service**: Web / React
