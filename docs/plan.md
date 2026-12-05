@@ -22,7 +22,7 @@
 | 015 | Progress tracking | Core / Go | 006, 003 | done |
 | 016 | Course completion | Core / Go | 015, 013a | done |
 | 017 | Media Service scaffolding + MinIO | Media / Go | 006, 012 | done |
-| 018 | File upload | Media / Go | 017 | todo |
+| 018 | File upload | Media / Go | 017 | done |
 | 019a | HLS transcoding: ffmpeg + local | Media / Go | 018 | todo |
 | 019b | HLS async pipeline: Kafka + MinIO | Media / Go | 019a | todo |
 | 020 | HLS streaming + enrollment check | Media / Go | 019b, 014 | todo |
@@ -254,12 +254,12 @@
 **Dependencies**: 017
 **Description**: Admin uploads media files (video, images) via multipart streaming to MinIO. Media metadata stored in media_db (owned by Media Service).
 **Acceptance criteria**:
-- [ ] `POST /media/upload` accepts multipart file upload — admin only
-- [ ] File streamed to MinIO (not buffered in memory)
-- [ ] Max file size: 2 GB, accepted types: video/mp4, image/jpeg, image/png
-- [ ] Returns media ID, status=processing (or status=ready for images)
-- [ ] Migration creates `media_items` table in media_db (id, type, storage_key, status, created_at)
-- [ ] Rejects oversized or wrong-type files with 400
+- [x] `POST /media/upload` accepts multipart file upload — admin only
+- [x] File streamed to MinIO (not buffered in memory)
+- [x] Max file size: 2 GB, accepted types: video/mp4, image/jpeg, image/png
+- [x] Returns media ID, status=processing (or status=ready for images)
+- [x] Migration creates `media_items` table in media_db (id, type, storage_key, status, created_at)
+- [x] Rejects oversized or wrong-type files with 400
 
 ### Task 019a: HLS transcoding — ffmpeg integration
 **Service**: Media / Go

@@ -239,3 +239,43 @@ Authorization: Bearer {{access_token}}
 ### Delete it again — 404 course_not_found
 DELETE {{host}}/content/courses/{{course_id}}
 Authorization: Bearer {{access_token}}
+
+### ---- Media (admin only; uses the token saved by Login) ----
+### Upload — 201 with the media ID; status ready for images, processing for videos.
+### Point the path at any PNG, JPEG or MP4 file (relative to this file). The type is
+### taken from the file's content, not from the Content-Type of the part.
+POST {{host}}/media/upload
+Authorization: Bearer {{access_token}}
+Content-Type: multipart/form-data; boundary=EducatorBoundary
+
+--EducatorBoundary
+Content-Disposition: form-data; name="file"; filename="photo.png"
+Content-Type: image/png
+
+< ./photo.png
+--EducatorBoundary--
+
+> {% client.global.set("media_id", response.body.id); %}
+
+### Upload a text file — 400 validation_failed, file must be an MP4 video or a JPEG or PNG image
+POST {{host}}/media/upload
+Authorization: Bearer {{access_token}}
+Content-Type: multipart/form-data; boundary=EducatorBoundary
+
+--EducatorBoundary
+Content-Disposition: form-data; name="file"; filename="notes.png"
+Content-Type: image/png
+
+just text pretending to be an image
+--EducatorBoundary--
+
+### Upload without a file part — 400 validation_failed, file is required
+POST {{host}}/media/upload
+Authorization: Bearer {{access_token}}
+Content-Type: multipart/form-data; boundary=EducatorBoundary
+
+--EducatorBoundary
+Content-Disposition: form-data; name="title"
+
+no file here
+--EducatorBoundary--

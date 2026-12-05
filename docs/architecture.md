@@ -83,6 +83,8 @@ erDiagram
         uuid id PK
         string type
         string storage_key
+        string content_type
+        bigint size_bytes
         string status
         timestamp created_at
     }

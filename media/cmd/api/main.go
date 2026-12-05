@@ -14,10 +14,13 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"educator/media/internal/apierr"
 	"educator/media/internal/config"
+	"educator/media/internal/media"
 	"educator/media/internal/storage"
 	"educator/media/migrations"
 	"educator/pkg/health"
+	"educator/pkg/httpx"
 	"educator/pkg/kafka"
 	"educator/pkg/migrate"
 )
@@ -79,6 +82,8 @@ func run(log *slog.Logger) error {
 
 	mux := http.NewServeMux()
 	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)
+	resp := httpx.NewResponder(apierr.Map, log)
+	media.NewHandler(media.NewService(store, media.NewRepository(db), log), resp).Register(mux)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
@@ -87,6 +92,7 @@ func run(log *slog.Logger) error {
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      15 * time.Second,
 		IdleTimeout:       60 * time.Second,
+		// Uploads lift the read and write timeouts per request (media.Handler).
 	}
 
 	serveErr := make(chan error, 1)

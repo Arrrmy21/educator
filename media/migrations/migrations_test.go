@@ -2,13 +2,20 @@ package migrations_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"educator/media/migrations"
 	"educator/pkg/migrate"
 	"educator/pkg/testdb"
+)
+
+const (
+	pgCheckViolation  = "23514"
+	pgUniqueViolation = "23505"
 )
 
 func TestMigrations(t *testing.T) {
@@ -26,6 +33,33 @@ func TestMigrations(t *testing.T) {
 		err := pool.QueryRow(ctx, `INSERT INTO outbox (topic, key, payload) VALUES ('t', 'k', '{}') RETURNING id, event_id`).Scan(&id, &eventID)
 		if err != nil || id == 0 || eventID == "" {
 			t.Fatalf("outbox insert: id = %d, event_id = %q, err = %v", id, eventID, err)
+		}
+	})
+
+	t.Run("media items", func(t *testing.T) {
+		const id = "11111111-1111-1111-1111-111111111111"
+		var createdAt *string
+		err := pool.QueryRow(ctx, `INSERT INTO media_items (id, type, storage_key, content_type, size_bytes, status)
+			VALUES ($1, 'video', 'k1', 'video/mp4', 10, 'processing') RETURNING created_at::text`, id).Scan(&createdAt)
+		if err != nil || createdAt == nil {
+			t.Fatalf("insert: created_at = %v, err = %v; want a default timestamp", createdAt, err)
+		}
+
+		const cols = `INSERT INTO media_items (id, type, storage_key, content_type, size_bytes, status) VALUES `
+		rejected := []struct{ name, sql, code string }{
+			{"duplicate id", cols + `('` + id + `', 'image', 'k2', 'image/png', 1, 'ready')`, pgUniqueViolation},
+			{"duplicate storage key", cols + `(gen_random_uuid(), 'image', 'k1', 'image/png', 1, 'ready')`, pgUniqueViolation},
+			{"unknown type", cols + `(gen_random_uuid(), 'audio', 'k3', 'audio/mpeg', 1, 'ready')`, pgCheckViolation},
+			{"unknown status", cols + `(gen_random_uuid(), 'image', 'k4', 'image/png', 1, 'uploading')`, pgCheckViolation},
+			{"empty file", cols + `(gen_random_uuid(), 'image', 'k5', 'image/png', 0, 'ready')`, pgCheckViolation},
+			{"empty storage key", cols + `(gen_random_uuid(), 'image', '', 'image/png', 1, 'ready')`, pgCheckViolation},
+		}
+		for _, r := range rejected {
+			_, err := pool.Exec(ctx, r.sql)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != r.code {
+				t.Errorf("%s: err = %v, want SQLSTATE %s", r.name, err, r.code)
+			}
 		}
 	})
 

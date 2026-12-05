@@ -2,10 +2,15 @@ package storage_test
 
 import (
 	"context"
+	"errors"
+	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
@@ -73,6 +78,36 @@ func TestStore(t *testing.T) {
 		t.Fatalf("Ping after EnsureBucket: %v", err)
 	}
 
+	t.Run("put and remove", func(t *testing.T) {
+		body := strings.Repeat("x", 3<<20)
+		size, err := store.Put(ctx, "a/original.png", strings.NewReader(body), "image/png")
+		if err != nil || size != int64(len(body)) {
+			t.Fatalf("Put: size = %d, err = %v; want %d", size, err, len(body))
+		}
+		if !objectExists(t, cfg, "a/original.png") {
+			t.Fatal("object missing after Put")
+		}
+		for i := range 2 { // removing a missing object is not an error
+			if err := store.Remove(ctx, "a/original.png"); err != nil {
+				t.Fatalf("Remove call %d: %v", i+1, err)
+			}
+		}
+		if objectExists(t, cfg, "a/original.png") {
+			t.Error("object still present after Remove")
+		}
+	})
+
+	t.Run("put aborts on read error", func(t *testing.T) {
+		readErr := errors.New("client went away")
+		r := io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(readErr))
+		if _, err := store.Put(ctx, "b/original.mp4", r, "video/mp4"); !errors.Is(err, readErr) {
+			t.Fatalf("Put: err = %v, want %v", err, readErr)
+		}
+		if objectExists(t, cfg, "b/original.mp4") {
+			t.Error("object exists after a failed Put")
+		}
+	})
+
 	failing := []struct {
 		name string
 		cfg  storage.Config
@@ -91,4 +126,23 @@ func TestStore(t *testing.T) {
 			}
 		})
 	}
+}
+
+// objectExists checks key with a client of its own, so the check does not depend on
+// the code under test.
+func objectExists(t *testing.T, cfg storage.Config, key string) bool {
+	t.Helper()
+	client, err := minio.New(cfg.Endpoint, &minio.Options{Creds: credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, "")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client.StatObject(context.Background(), cfg.Bucket, key, minio.StatObjectOptions{})
+	if err == nil {
+		return true
+	}
+	if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+		return false
+	}
+	t.Fatalf("stat %q: %v", key, err)
+	return false
 }

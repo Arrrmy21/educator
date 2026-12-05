@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -18,6 +19,11 @@ type Config struct {
 	Bucket    string
 	UseSSL    bool
 }
+
+// partSize is the multipart chunk size for uploads of unknown length. minio-go buffers
+// one part in memory per upload, and without a fixed size it would pick about 512 MiB
+// (5 TiB / 10000 parts). 16 MiB x 10000 parts still allows objects up to 160 GiB.
+const partSize = 16 << 20
 
 // Store reads and writes objects in a single bucket.
 type Store struct {
@@ -65,6 +71,27 @@ func (s *Store) Ping(ctx context.Context) error {
 	}
 	if !exists {
 		return errors.New("storage: bucket " + s.bucket + " does not exist")
+	}
+	return nil
+}
+
+// Put streams r into the object key until EOF and returns the number of bytes stored.
+// If reading r fails, the upload is aborted and nothing is stored.
+func (s *Store) Put(ctx context.Context, key string, r io.Reader, contentType string) (int64, error) {
+	info, err := s.client.PutObject(ctx, s.bucket, key, r, -1, minio.PutObjectOptions{
+		ContentType: contentType,
+		PartSize:    partSize,
+	})
+	if err != nil {
+		return 0, fmt.Errorf("storage: put %q: %w", key, err)
+	}
+	return info.Size, nil
+}
+
+// Remove deletes the object key. Removing a missing object is not an error.
+func (s *Store) Remove(ctx context.Context, key string) error {
+	if err := s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{}); err != nil {
+		return fmt.Errorf("storage: remove %q: %w", key, err)
 	}
 	return nil
 }
