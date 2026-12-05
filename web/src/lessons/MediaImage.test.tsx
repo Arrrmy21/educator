@@ -133,6 +133,19 @@ describe('media images in lessons', () => {
     expect(await screen.findByText('This image could not be loaded.')).toBeInTheDocument()
   })
 
+  it('keeps a loaded image when a block is added above it', async () => {
+    const f = mockFetch({ [`GET ${IMG}`]: png })
+    const { rerender } = render(<LessonContent content={`![A gopher](${IMG})`} />)
+    await screen.findByRole('img', { name: 'A gopher' })
+
+    rerender(<LessonContent content={`# New heading
+
+![A gopher](${IMG})`} />)
+    expect(screen.getByRole('img', { name: 'A gopher' })).toHaveAttribute('src', 'blob:test/1')
+    expect(f.calls(`GET ${IMG}`)).toHaveLength(1)
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+  })
+
   it('keeps other same-origin images as plain <img>', async () => {
     const f = mockFetch({})
     render(<LessonContent content={'![Logo](/media/logo.png)\n\n![Old API](/api/v1/users/me)'} />)

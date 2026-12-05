@@ -84,7 +84,9 @@ label {
   font-weight: 600;
 }
 
-input {
+input,
+textarea,
+select {
   width: 100%;
   padding: 0.55rem 0.7rem;
   font: inherit;
@@ -94,7 +96,14 @@ input {
   border-radius: 0.4rem;
 }
 
-input[aria-invalid='true'] {
+textarea {
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9rem;
+}
+
+input[aria-invalid='true'],
+textarea[aria-invalid='true'] {
   border-color: var(--error);
 }
 
@@ -385,3 +394,113 @@ progress {
 .lesson-done[tabindex='-1']:focus {
   outline: none;
 }
+
+/* Admin pages (ADR-0006) */
+.page.wide {
+  max-width: 72rem;
+}
+
+.breadcrumb {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+}
+
+.hint {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.admin-form {
+  margin: 1rem 0 1.5rem;
+  padding: 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+}
+
+.admin-form h2,
+.admin-form h3 {
+  margin-top: 0;
+}
+
+.admin-form button[type='submit'] {
+  width: auto;
+  padding: 0.55rem 1.25rem;
+}
+
+.badge-draft {
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+button.danger {
+  color: var(--error);
+  background: transparent;
+  border: 1px solid var(--error);
+}
+
+.confirm {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.admin-lessons {
+  padding: 0;
+  list-style-position: inside;
+}
+
+.admin-lessons li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.admin-lesson-title {
+  flex: 1 1 16rem;
+}
+
+.admin-media {
+  padding-left: 1.25rem;
+  color: var(--muted);
+}
+
+.editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.editor .admin-form {
+  margin: 0;
+}
+
+.preview {
+  padding: 1.25rem;
+  border: 1px dashed var(--border);
+  border-radius: 0.6rem;
+}
+
+.preview-label {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+

@@ -37,7 +37,7 @@
 | 028 | Web UI: video player | Web / React | 026, 020, 030, 033 | todo |
 | 029 | Admin read API | Content / Go | 009 | done |
 | 030 | Lesson media links | Content / Go | 019b, 029 | done |
-| 031 | Web UI: admin course and lesson editor | Web / React | 025, 029 | todo |
+| 031 | Web UI: admin course and lesson editor | Web / React | 025, 029 | done |
 | 032 | Web UI: admin media upload | Web / React | 031, 018, 030 | todo |
 | 033 | Web UI: authenticated media images | Web / React + Gateway | 026, 020 | done |
 
