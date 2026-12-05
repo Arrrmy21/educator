@@ -15,6 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"educator/content/internal/admin"
 	"educator/content/internal/apierr"
 	"educator/content/internal/catalog"
 	"educator/content/internal/completion"
@@ -135,6 +136,7 @@ func run(log *slog.Logger, level *slog.LevelVar) error {
 	lesson.NewHandler(lesson.NewService(lesson.NewRepository(db)), resp).Register(mux)
 	catalog.NewHandler(catalog.NewService(catalog.NewRepository(db)), resp).Register(mux)
 	enrollment.NewHandler(enrollment.NewService(enrollment.NewRepository(db)), resp).Register(mux)
+	admin.NewHandler(admin.NewService(admin.NewRepository(db)), resp).Register(mux)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

@@ -147,6 +147,16 @@ Content-Type: application/json
 
 {"title": "Installing Go", "content": "Download the installer from go.dev", "sort_order": 1, "status": "published"}
 
+### ---- Admin read API (admin only; drafts included) ----
+
+### All non-deleted courses in any status, newest first — 200 list envelope; 403 forbidden as a student
+GET {{host}}/content/admin/courses?limit=20
+Authorization: Bearer {{access_token}}
+
+### A course with all its lessons, drafts and bodies included — 200; 404 course_not_found once deleted
+GET {{host}}/content/admin/courses/{{course_id}}
+Authorization: Bearer {{access_token}}
+
 ### ---- Catalog (any logged-in user; run the publish requests above first) ----
 
 ### List published courses — 200 {"data": [...], "next_cursor": "..." | null}; saves the cursor

@@ -34,8 +34,8 @@
 | 025 | Web UI scaffold + auth pages | Web / React | 006 | done |
 | 026 | Web UI: catalog, enrollment, lessons | Web / React | 025, 011, 014 | done |
 | 027 | Web UI: progress | Web / React | 026, 016 | done |
-| 028 | Web UI: video player | Web / React | 026, 020 | todo |
-| 029 | Admin read API | Content / Go | 009 | todo |
+| 028 | Web UI: video player | Web / React | 026, 020, 030, 033 | todo |
+| 029 | Admin read API | Content / Go | 009 | done |
 | 030 | Lesson media links | Content / Go | 019b, 029 | todo |
 | 031 | Web UI: admin course and lesson editor | Web / React | 025, 029 | todo |
 | 032 | Web UI: admin media upload | Web / React | 031, 018, 030 | todo |
@@ -393,8 +393,8 @@
 
 ### Task 028: Web UI — video player
 **Service**: Web / React
-**Dependencies**: 026, 020
-**Description**: Play lesson videos via HLS.
+**Dependencies**: 026, 020, 030, 033
+**Description**: Play lesson videos via HLS. The lesson response lists each lesson's media with type and status (task 030); thumbnails load with the access token like lesson images (task 033).
 **Acceptance criteria**:
 - [ ] hls.js player for lesson media; native HLS fallback where supported
 - [ ] Access token added to playlist and segment requests (`xhrSetup`); refresh on 401
@@ -406,10 +406,10 @@
 **Dependencies**: 009
 **Description**: Read endpoints for the admin editor ([ADR-0006](adr/0006-admin-web-pages.md)). The student endpoints show only published courses and lessons, and lesson bodies only to enrolled users.
 **Acceptance criteria**:
-- [ ] `GET /admin/courses` — admin only; all non-deleted courses in any status, newest first, cursor pagination and the list envelope
-- [ ] `GET /admin/courses/{id}` — admin only; the course with all non-deleted lessons (drafts included) in `sort_order`, with lesson bodies and status; 404 `course_not_found` for a missing or deleted course
-- [ ] Reachable at `/api/v1/content/admin/*` through the existing protected gateway location; 401 without a token, 403 for students
-- [ ] Handler and repository tests; requests in `api.http`
+- [x] `GET /admin/courses` — admin only; all non-deleted courses in any status, newest first, cursor pagination and the list envelope
+- [x] `GET /admin/courses/{id}` — admin only; the course with all non-deleted lessons (drafts included) in `sort_order`, with lesson bodies and status; 404 `course_not_found` for a missing or deleted course
+- [x] Reachable at `/api/v1/content/admin/*` through the existing protected gateway location; 401 without a token, 403 for students
+- [x] Handler and repository tests; requests in `api.http`
 
 ### Task 030: Lesson media links
 **Service**: Content / Go

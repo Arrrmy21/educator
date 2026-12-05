@@ -2,14 +2,13 @@ package catalog
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
-	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"educator/content/internal/keyset"
 )
 
 // Repository reads published courses and lessons from PostgreSQL (content_db).
@@ -31,7 +30,7 @@ func (r *Repository) List(ctx context.Context, cursor string, limit int) (items 
 	where := `status = 'published' AND deleted_at IS NULL`
 	args := []any{limit + 1}
 	if cursor != "" {
-		createdAt, id, err := decodeCursor(cursor)
+		createdAt, id, err := keyset.Decode(cursor)
 		if err != nil {
 			return nil, "", ErrInvalidCursor
 		}
@@ -57,7 +56,7 @@ func (r *Repository) List(ctx context.Context, cursor string, limit int) (items 
 	if len(items) > limit {
 		items = items[:limit]
 		last := items[limit-1]
-		next = encodeCursor(last.CreatedAt, last.ID)
+		next = keyset.Encode(last.CreatedAt, last.ID)
 	}
 	return items, next, nil
 }
@@ -107,30 +106,4 @@ func (r *Repository) Get(ctx context.Context, id string, withContent bool) (Cour
 		return Course{}, ErrNotFound
 	}
 	return c, nil
-}
-
-// A cursor is the base64url form of "<created_at RFC 3339>|<id>" of the last course on
-// the previous page. It carries no secret: forging one only skips around the public list.
-func encodeCursor(createdAt time.Time, id string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(createdAt.UTC().Format(time.RFC3339Nano) + "|" + id))
-}
-
-func decodeCursor(cursor string) (time.Time, pgtype.UUID, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(cursor)
-	if err != nil {
-		return time.Time{}, pgtype.UUID{}, err
-	}
-	ts, id, ok := strings.Cut(string(raw), "|")
-	if !ok {
-		return time.Time{}, pgtype.UUID{}, fmt.Errorf("cursor %q has no separator", raw)
-	}
-	createdAt, err := time.Parse(time.RFC3339Nano, ts)
-	if err != nil {
-		return time.Time{}, pgtype.UUID{}, err
-	}
-	var uid pgtype.UUID
-	if err := uid.Scan(id); err != nil {
-		return time.Time{}, pgtype.UUID{}, err
-	}
-	return createdAt, uid, nil
 }
