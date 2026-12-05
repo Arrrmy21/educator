@@ -119,6 +119,24 @@ func TestStore(t *testing.T) {
 		}
 	})
 
+	t.Run("open", func(t *testing.T) {
+		if _, err := store.Put(ctx, "d/hls/index.m3u8", strings.NewReader("#EXTM3U"), "application/vnd.apple.mpegurl"); err != nil {
+			t.Fatal(err)
+		}
+		r, size, err := store.Open(ctx, "d/hls/index.m3u8")
+		if err != nil {
+			t.Fatalf("Open: %v", err)
+		}
+		defer func() { _ = r.Close() }()
+		got, err := io.ReadAll(r)
+		if err != nil || string(got) != "#EXTM3U" || size != 7 {
+			t.Errorf("Open read %q (size %d), err = %v; want the stored object", got, size, err)
+		}
+		if _, _, err := store.Open(ctx, "d/hls/missing.ts"); !errors.Is(err, storage.ErrNotFound) {
+			t.Errorf("Open of a missing object: err = %v, want ErrNotFound", err)
+		}
+	})
+
 	t.Run("put aborts on read error", func(t *testing.T) {
 		readErr := errors.New("client went away")
 		r := io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(readErr))

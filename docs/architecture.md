@@ -185,8 +185,8 @@ Upload constraints: max file size 2 GB, accepted types: `video/mp4`, `image/jpeg
 |--------|------|------|-------------|
 | POST | /media/upload | admin | Upload a file (returns media ID, processing is async) |
 | GET | /media/:id | yes | Get media metadata |
-| GET | /media/:id/stream | enrolled | Stream video via HLS (enrollment verified via gateway headers) |
-| GET | /media/:id/thumbnail | yes | Get image/thumbnail |
+| GET | /media/courses/:courseId/:id/stream/{index.m3u8,seg_NNNNN.ts} | enrolled | Stream video via HLS; the gateway checks enrollment in `courseId` (`X-Enrollment-Verified`). Segments are `immutable`, the playlist cached for 60 s; 409 `media_not_ready` while processing |
+| GET | /media/:id/thumbnail | yes | Get the image, or the thumbnail of a ready video (`immutable`) |
 | GET | /health | no | Liveness check |
 | GET | /ready | no | Readiness check (MinIO, Kafka connectivity) |
 

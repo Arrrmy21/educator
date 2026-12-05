@@ -65,7 +65,9 @@ func (r *Repository) Get(ctx context.Context, id string) (Item, error) {
 	if err := uid.Scan(id); err != nil {
 		return Item{}, ErrNotFound
 	}
-	it := Item{ID: id}
+	// The canonical form, not the caller's spelling (uppercase, no dashes): storage keys
+	// are built from it.
+	it := Item{ID: uid.String()}
 	err := r.db.QueryRow(ctx,
 		`SELECT type, storage_key, content_type, size_bytes, status, created_at FROM media_items WHERE id = $1`, uid).
 		Scan(&it.Type, &it.StorageKey, &it.ContentType, &it.SizeBytes, &it.Status, &it.CreatedAt)

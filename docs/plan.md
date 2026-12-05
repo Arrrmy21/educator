@@ -25,7 +25,7 @@
 | 018 | File upload | Media / Go | 017 | done |
 | 019a | HLS transcoding: ffmpeg + local | Media / Go | 018 | done |
 | 019b | HLS async pipeline: Kafka + MinIO | Media / Go | 019a | done |
-| 020 | HLS streaming + enrollment check | Media / Go | 019b, 014 | todo |
+| 020 | HLS streaming + enrollment check | Media / Go | 019b, 014 | done |
 | 021 | Nginx response caching for media | Gateway / Nginx | 020 | todo |
 | 022 | Observability stack | Infra | 002 | todo |
 | 023a | Structured logging (slog) | All / Go | 002 | todo |
@@ -293,12 +293,12 @@
 **Dependencies**: 019b, 014
 **Description**: Serve HLS playlists and segments. Enrollment verified via gateway's `X-Enrollment-Verified` header.
 **Acceptance criteria**:
-- [ ] `GET /media/:id/stream` returns HLS playlist (`.m3u8`)
-- [ ] Client fetches `.ts` segments referenced in playlist
-- [ ] Enrollment verified via `X-Enrollment-Verified` header
-- [ ] Unenrolled user gets 403
-- [ ] `GET /media/:id/thumbnail` serves image from MinIO
-- [ ] Proper `Cache-Control` headers on segments (immutable, long max-age)
+- [x] `GET /media/courses/:courseId/:id/stream/index.m3u8` returns HLS playlist (`.m3u8`); the course is in the path so the gateway can check enrollment in it
+- [x] Client fetches `.ts` segments referenced in playlist
+- [x] Enrollment verified via `X-Enrollment-Verified` header
+- [x] Unenrolled user gets 403
+- [x] `GET /media/:id/thumbnail` serves image from MinIO
+- [x] Proper `Cache-Control` headers on segments (immutable, long max-age)
 
 ### Task 021: Nginx response caching for media
 **Service**: Gateway / Nginx
@@ -421,6 +421,7 @@
 - [ ] `DELETE /lessons/{id}/media/{mediaId}` and a reorder endpoint — admin only
 - [ ] Consumer for `media.processed` upserts `media_cache` (idempotent; failing records go to the DLT per AGENTS.md)
 - [ ] `GET /admin/courses/{id}` and `GET /courses/{id}/content` list each lesson's media (ID, type, status; `processing` while no event has arrived); students see only `ready` media
+- [ ] The streaming enrollment check (task 020's `/media/courses/{courseId}/{mediaId}/stream/...`) also verifies the media is attached to a lesson of that course, so enrollment in one course does not unlock another course's videos. Also decide how lesson images are protected: `/media/{id}/thumbnail` serves an image to any logged-in user
 - [ ] Unit, repository and consumer tests; requests in `api.http`
 
 ### Task 031: Web UI — admin course and lesson editor

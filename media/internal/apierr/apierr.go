@@ -12,6 +12,12 @@ import (
 
 // Map implements httpx.Mapper.
 func Map(err error) (*httpx.Problem, bool) {
+	switch {
+	case errors.Is(err, media.ErrNotFound):
+		return &httpx.Problem{Status: http.StatusNotFound, Code: "media_not_found", Message: "media not found"}, true
+	case errors.Is(err, media.ErrNotReady):
+		return &httpx.Problem{Status: http.StatusConflict, Code: "media_not_ready", Message: "media is not ready"}, true
+	}
 	var msg string
 	switch {
 	case errors.Is(err, media.ErrFileRequired):

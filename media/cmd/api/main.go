@@ -126,6 +126,7 @@ func run(log *slog.Logger) error {
 	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)
 	resp := httpx.NewResponder(apierr.Map, log)
 	media.NewHandler(media.NewService(store, repo, log), resp).Register(mux)
+	media.NewDeliveryHandler(media.NewDelivery(repo, store), resp).Register(mux)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

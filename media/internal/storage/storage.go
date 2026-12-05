@@ -118,3 +118,23 @@ func (s *Store) UploadFile(ctx context.Context, key, path, contentType string) e
 	}
 	return nil
 }
+
+// Open returns a reader for the object key and its size, or ErrNotFound. The caller
+// closes the reader.
+func (s *Store) Open(ctx context.Context, key string) (io.ReadCloser, int64, error) {
+	obj, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, 0, fmt.Errorf("storage: open %q: %w", key, err)
+	}
+	// GetObject is lazy; Stat makes the request, so a missing object fails here and not
+	// halfway through a response.
+	info, err := obj.Stat()
+	if err != nil {
+		_ = obj.Close()
+		if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+			return nil, 0, fmt.Errorf("storage: open %q: %w", key, ErrNotFound)
+		}
+		return nil, 0, fmt.Errorf("storage: open %q: %w", key, err)
+	}
+	return obj, info.Size, nil
+}

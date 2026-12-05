@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +58,10 @@ func TestRepositoryCreate(t *testing.T) {
 	fetched, err := repo.Get(ctx, in.ID)
 	if err != nil || fetched != got {
 		t.Errorf("Get = %+v, %v; want %+v", fetched, err, got)
+	}
+	// Storage keys are built from the returned ID, so it must not echo the caller's spelling.
+	if upper, err := repo.Get(ctx, strings.ToUpper(in.ID)); err != nil || upper.ID != in.ID {
+		t.Errorf("Get(uppercase ID) = %q, %v; want ID %q", upper.ID, err, in.ID)
 	}
 	for _, id := range []string{"019aee5e-0000-7000-8000-00000000ffff", "not-a-uuid"} {
 		if _, err := repo.Get(ctx, id); !errors.Is(err, media.ErrNotFound) {

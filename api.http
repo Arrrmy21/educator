@@ -279,3 +279,17 @@ Content-Disposition: form-data; name="title"
 
 no file here
 --EducatorBoundary--
+
+### Thumbnail — the image itself, or a frame of a ready video (409 media_not_ready while processing)
+GET {{host}}/media/{{media_id}}/thumbnail
+Authorization: Bearer {{access_token}}
+
+### HLS playlist of a ready video — needs enrollment in the course in the path
+### (403 not_enrolled otherwise). Upload an MP4 above first. Segments resolve relative
+### to it: {{host}}/media/courses/{{course_id}}/{{media_id}}/stream/seg_00000.ts
+GET {{host}}/media/courses/{{course_id}}/{{media_id}}/stream/index.m3u8
+Authorization: Bearer {{access_token}}
+
+### First segment
+GET {{host}}/media/courses/{{course_id}}/{{media_id}}/stream/seg_00000.ts
+Authorization: Bearer {{access_token}}
