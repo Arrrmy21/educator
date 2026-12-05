@@ -90,7 +90,7 @@ docker compose down                  # add -v to also drop the postgres and kafk
 
 The gateway image contains the built web UI and `gateway/nginx.conf`: after changing either, run `docker compose up -d --build gateway`.
 
-Only the gateway publishes a port. The one-shot `db-init` service creates each service's database if it is missing, on every `up`, so a new database also appears on an existing volume; add new ones to its `DATABASES` list in `docker-compose.yml`.
+Only the gateway publishes a port for clients. The observability UIs are published on localhost only: Grafana http://localhost:3000 (login `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from `.env`, applied only when the `grafanadata` volume is first created; Prometheus, Loki and Jaeger data sources are provisioned from `deploy/observability/`), Prometheus http://localhost:9090, Jaeger http://localhost:16686. Grafana Alloy ships the logs of every container of this compose project to Loki (labels `service`, `level`), so in Grafana's Explore use e.g. `{service="media", level="ERROR"}`. Services send traces to `jaeger:4317`/`4318` (OTLP) and are scraped at `<service>:<port>/metrics` on the compose network. The one-shot `db-init` service creates each service's database if it is missing, on every `up`, so a new database also appears on an existing volume; add new ones to its `DATABASES` list in `docker-compose.yml`.
 
 Manual API checks: `api.http` in the repo root (IntelliJ HTTP Client). Add requests for every new endpoint.
 

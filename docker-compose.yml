@@ -171,7 +171,72 @@ services:
       - miniodata:/data
     restart: unless-stopped
 
+  # ---- Observability (docs/architecture.md). UIs are published on localhost only. ----
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheusdata:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+
+  # Loki's image defaults: single binary, filesystem storage under /loki.
+  loki:
+    image: grafana/loki:3.7.11
+    volumes:
+      - lokidata:/loki
+    restart: unless-stopped
+
+  # Collects this project's container logs through the Docker API and pushes them to
+  # Loki; replaces Promtail, which is end-of-life. The socket mount grants full Docker
+  # API access (":ro" only protects the socket file): fine for local development, but a
+  # shared deployment needs a filtering socket proxy. The volume keeps read positions,
+  # so a recreated container does not re-read every log.
+  alloy:
+    image: grafana/alloy:v1.22.0
+    command: ["run", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    environment:
+      # The project name is the directory name unless COMPOSE_PROJECT_NAME is set.
+      COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-educator}
+    volumes:
+      - ./deploy/observability/alloy.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloydata:/var/lib/alloy/data
+    depends_on:
+      - loki
+    restart: unless-stopped
+
+  # Jaeger v2 all-in-one: OTLP on 4317 (gRPC) and 4318 (HTTP) for the services, UI on
+  # 16686. Traces are kept in memory and lost on restart. 2.20 is the last release with
+  # the /api/* query API that Grafana's Jaeger data source uses (2.21+ serve only /api/v3).
+  jaeger:
+    image: jaegertracing/jaeger:2.20.0
+    ports:
+      - "127.0.0.1:16686:16686"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:?set in .env}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set in .env}
+    volumes:
+      - ./deploy/observability/grafana/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - grafanadata:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - prometheus
+      - loki
+      - jaeger
+    restart: unless-stopped
+
 volumes:
   pgdata:
   kafkadata:
   miniodata:
+  prometheusdata:
+  lokidata:
+  alloydata:
+  grafanadata:

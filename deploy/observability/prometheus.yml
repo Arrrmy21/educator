@@ -1,0 +1,15 @@
+# Scrapes the services directly on the compose network. /metrics must stay unreachable
+# through the gateway: the /api/v1/content/ and /api/v1/media/ prefixes forward any path,
+# so the gateway needs a 404 location for each service's /metrics (task 023b).
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: services
+    static_configs:
+      - targets: ["core:8081"]
+        labels: {service: core}
+      - targets: ["content:8082"]
+        labels: {service: content}
+      - targets: ["media:8083"]
+        labels: {service: media}

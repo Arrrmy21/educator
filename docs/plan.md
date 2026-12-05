@@ -27,7 +27,7 @@
 | 019b | HLS async pipeline: Kafka + MinIO | Media / Go | 019a | done |
 | 020 | HLS streaming + enrollment check | Media / Go | 019b, 014 | done |
 | 021 | Nginx response caching for media | Gateway / Nginx | 020 | done |
-| 022 | Observability stack | Infra | 002 | todo |
+| 022 | Observability stack | Infra | 002 | done |
 | 023a | Structured logging (slog) | All / Go | 002 | todo |
 | 023b | Metrics + tracing + Grafana dashboard | All / Go | 022, 023a | todo |
 | 024 | CI/CD pipeline | Infra | 002 | todo |
@@ -316,11 +316,11 @@
 **Dependencies**: 002
 **Description**: Add Prometheus, Grafana, Loki, and Jaeger to Docker Compose.
 **Acceptance criteria**:
-- [ ] All four containers run in Docker Compose
-- [ ] Grafana accessible on port 3000 with pre-configured data sources (Prometheus, Loki, Jaeger)
-- [ ] Prometheus scrapes all service `/metrics` endpoints
-- [ ] Loki receives logs from all containers (via Docker logging driver or Promtail)
-- [ ] Jaeger UI accessible, ready to receive traces
+- [x] All four containers run in Docker Compose
+- [x] Grafana accessible on port 3000 with pre-configured data sources (Prometheus, Loki, Jaeger)
+- [x] Prometheus scrapes all service `/metrics` endpoints (scrape config for every service; the endpoints themselves are task 023b)
+- [x] Loki receives logs from all containers (via Grafana Alloy, which replaced the end-of-life Promtail)
+- [x] Jaeger UI accessible, ready to receive traces
 
 ### Task 023a: Structured logging (slog)
 **Service**: All / Go

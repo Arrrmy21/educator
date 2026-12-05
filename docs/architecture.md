@@ -252,6 +252,7 @@ graph LR
         Prometheus
         Grafana
         Loki
+        Alloy
         Jaeger
     end
 ```
@@ -260,7 +261,7 @@ One PostgreSQL instance hosts three logical databases (core_db, content_db, medi
 
 - **Local**: `docker-compose up` runs the full stack
 - **CI/CD**: merge to main triggers build → push images → deploy to server
-- **Observability**: Prometheus scrapes all services, Grafana dashboards, Loki for logs, Jaeger for traces
+- **Observability**: Prometheus scrapes all services, Grafana dashboards, Loki for logs (shipped from every container by Grafana Alloy), Jaeger for traces (OTLP)
 
 ## Key ADRs
 
