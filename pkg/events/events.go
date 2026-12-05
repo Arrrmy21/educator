@@ -81,6 +81,24 @@ type LessonDeleted struct {
 	DeletedAt time.Time `json:"deleted_at"`
 }
 
+// MediaUploaded is the payload of media.uploaded (key: media ID): a video was uploaded
+// and waits to be transcoded. Media produces and consumes it, so transcoding runs off
+// the request path.
+type MediaUploaded struct {
+	MediaID string `json:"media_id"`
+}
+
+// MediaProcessed is the payload of media.processed (key: media ID): the final status of
+// a media item, sent once per item. Images are ready at upload; videos become ready
+// after transcoding, or failed. See docs/adr/0006-admin-web-pages.md.
+type MediaProcessed struct {
+	MediaID string `json:"media_id"`
+	// Type is "video" or "image".
+	Type string `json:"type"`
+	// Status is "ready" or "failed".
+	Status string `json:"status"`
+}
+
 // LessonCompleted is the payload of lesson.completed (key: user ID).
 type LessonCompleted struct {
 	UserID      string    `json:"user_id"`

@@ -13,6 +13,7 @@ import (
 
 	"educator/media/internal/storage"
 	"educator/media/internal/transcode"
+	"educator/pkg/events"
 )
 
 // processTimeout bounds one transcoding run, so a stuck ffmpeg cannot block the queue.
@@ -161,4 +162,15 @@ func (p *Processor) finish(ctx context.Context, id string, status Status) error 
 		p.log.InfoContext(ctx, "media processed", "media_id", id, "status", status)
 	}
 	return nil
+}
+
+// HandleMediaUploaded is the kafka.Handler body for media.uploaded. An item that no
+// longer exists is skipped; other errors are retried by the consumer.
+func (p *Processor) HandleMediaUploaded(ctx context.Context, _ events.Envelope, e events.MediaUploaded) error {
+	err := p.Process(ctx, e.MediaID)
+	if errors.Is(err, ErrNotFound) {
+		p.log.WarnContext(ctx, "media.uploaded for an unknown media item", "media_id", e.MediaID)
+		return nil
+	}
+	return err
 }

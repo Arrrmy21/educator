@@ -18,6 +18,7 @@ import (
 	"educator/media/internal/media"
 	"educator/media/internal/storage"
 	"educator/media/internal/transcode"
+	"educator/pkg/events"
 )
 
 const videoID = "019aee5e-0000-7000-8000-0000000000aa"
@@ -259,6 +260,25 @@ func TestProcessPermanentFailures(t *testing.T) {
 			t.Errorf("status = %s, want processing", got)
 		}
 	})
+}
+
+func TestHandleMediaUploaded(t *testing.T) {
+	f := newProcessFixture(t, media.StatusProcessing)
+	if err := f.proc.HandleMediaUploaded(context.Background(), events.Envelope{}, events.MediaUploaded{MediaID: videoID}); err != nil {
+		t.Fatalf("known video: %v", err)
+	}
+	if got := f.items.status(videoID); got != media.StatusReady {
+		t.Errorf("status = %s, want ready", got)
+	}
+	// Deleted or never existed: retrying cannot help, so the event is acknowledged.
+	if err := f.proc.HandleMediaUploaded(context.Background(), events.Envelope{}, events.MediaUploaded{MediaID: "gone"}); err != nil {
+		t.Errorf("unknown item: err = %v, want nil", err)
+	}
+	f.files.uploadErr = errors.New("minio down")
+	f.items.items[videoID] = media.Item{ID: videoID, Type: media.TypeVideo, StorageKey: videoID + "/original.mp4", Status: media.StatusProcessing}
+	if err := f.proc.HandleMediaUploaded(context.Background(), events.Envelope{}, events.MediaUploaded{MediaID: videoID}); err == nil {
+		t.Error("storage failure: want an error so the consumer retries")
+	}
 }
 
 func TestProcessWithFFmpeg(t *testing.T) {

@@ -24,7 +24,7 @@
 | 017 | Media Service scaffolding + MinIO | Media / Go | 006, 012 | done |
 | 018 | File upload | Media / Go | 017 | done |
 | 019a | HLS transcoding: ffmpeg + local | Media / Go | 018 | done |
-| 019b | HLS async pipeline: Kafka + MinIO | Media / Go | 019a | todo |
+| 019b | HLS async pipeline: Kafka + MinIO | Media / Go | 019a | done |
 | 020 | HLS streaming + enrollment check | Media / Go | 019b, 014 | todo |
 | 021 | Nginx response caching for media | Gateway / Nginx | 020 | todo |
 | 022 | Observability stack | Infra | 002 | todo |
@@ -283,10 +283,10 @@
 **Dependencies**: 019a
 **Description**: Wire transcoding to Kafka: upload triggers async processing, completion fires `media.processed` event.
 **Acceptance criteria**:
-- [ ] Upload produces `media.uploaded` event to Kafka
-- [ ] Media consumer picks up the event and runs transcoding (from 019a)
-- [ ] Media status updated to `ready` (or `failed`) in media_db
-- [ ] `media.processed` (media ID, type, status; key = media ID) produced through the outbox for every item once its status is final: images right after upload, videos after transcoding or on failure ([ADR-0006](adr/0006-admin-web-pages.md)). Media stores no lesson IDs; linking is Content's job (task 030)
+- [x] Upload produces `media.uploaded` event to Kafka
+- [x] Media consumer picks up the event and runs transcoding (from 019a)
+- [x] Media status updated to `ready` (or `failed`) in media_db
+- [x] `media.processed` (media ID, type, status; key = media ID) produced through the outbox for every item once its status is final: images right after upload, videos after transcoding or on failure ([ADR-0006](adr/0006-admin-web-pages.md)). Media stores no lesson IDs; linking is Content's job (task 030)
 
 ### Task 020: HLS streaming + enrollment check
 **Service**: Media / Go

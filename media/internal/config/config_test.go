@@ -35,14 +35,15 @@ func TestLoad(t *testing.T) {
 		{
 			name: "defaults applied",
 			env:  required(nil),
-			want: Config{HTTPAddr: ":8083", DatabaseURL: dsn, KafkaBrokers: brokers, MinIO: defaultMinIO, ShutdownTimeout: 10 * time.Second},
+			want: Config{HTTPAddr: ":8083", DatabaseURL: dsn, KafkaBrokers: brokers, MinIO: defaultMinIO, FFmpegPath: "ffmpeg", ShutdownTimeout: 10 * time.Second},
 		},
 		{
 			name: "overrides",
-			env:  required(map[string]string{"HTTP_ADDR": ":9000", "MINIO_BUCKET": "videos", "MINIO_USE_SSL": "true", "SHUTDOWN_TIMEOUT": "3s"}),
+			env:  required(map[string]string{"HTTP_ADDR": ":9000", "MINIO_BUCKET": "videos", "MINIO_USE_SSL": "true", "FFMPEG_PATH": "/opt/ffmpeg", "SHUTDOWN_TIMEOUT": "3s"}),
 			want: Config{
 				HTTPAddr: ":9000", DatabaseURL: dsn, KafkaBrokers: brokers,
 				MinIO:           storage.Config{Endpoint: "minio:9000", AccessKey: "access", SecretKey: "secret", Bucket: "videos", UseSSL: true},
+				FFmpegPath:      "/opt/ffmpeg",
 				ShutdownTimeout: 3 * time.Second,
 			},
 		},

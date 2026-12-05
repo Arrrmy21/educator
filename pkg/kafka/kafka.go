@@ -23,6 +23,8 @@ const (
 	TopicLessonCompleted = "lesson.completed"
 	TopicLessonDeleted   = "lesson.deleted"
 	TopicCourseDeleted   = "course.deleted"
+	TopicMediaUploaded   = "media.uploaded"
+	TopicMediaProcessed  = "media.processed"
 )
 
 // DefaultPartitions is the partition count for new topics: enough for a few consumers

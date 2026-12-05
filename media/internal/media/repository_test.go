@@ -1,10 +1,15 @@
 package media_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"educator/media/internal/media"
 	"educator/media/migrations"
@@ -74,5 +79,71 @@ func TestRepositoryCreate(t *testing.T) {
 	}
 	if fetched, _ := repo.Get(ctx, in.ID); fetched.Status != media.StatusReady {
 		t.Errorf("status = %s, want ready", fetched.Status)
+	}
+}
+
+// takeOutbox returns "topic key payload" for every outbox row, oldest first, and
+// empties the outbox.
+func takeOutbox(t *testing.T, db *pgxpool.Pool) []string {
+	t.Helper()
+	rows, err := db.Query(context.Background(), `DELETE FROM outbox RETURNING id, topic || ' ' || key || ' ' || payload::text`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		ID   int64
+		Text string
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowToStructByPos[row])
+	if err != nil {
+		t.Fatal(err)
+	}
+	slices.SortFunc(got, func(a, b row) int { return cmp.Compare(a.ID, b.ID) })
+	out := []string{}
+	for _, r := range got {
+		out = append(out, r.Text)
+	}
+	return out
+}
+
+func TestRepositoryEvents(t *testing.T) {
+	db := testdb.Migrated(t, migrations.FS)
+	repo := media.NewRepository(db)
+	ctx := context.Background()
+	const videoID, imageID = "019aee5e-0000-7000-8000-0000000000b1", "019aee5e-0000-7000-8000-0000000000b2"
+
+	if _, err := repo.Create(ctx, media.Item{ID: videoID, Type: media.TypeVideo, StorageKey: videoID + "/original.mp4",
+		ContentType: "video/mp4", SizeBytes: 10, Status: media.StatusProcessing}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Create(ctx, media.Item{ID: imageID, Type: media.TypeImage, StorageKey: imageID + "/original.png",
+		ContentType: "image/png", SizeBytes: 10, Status: media.StatusReady}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`media.uploaded ` + videoID + ` {"media_id": "` + videoID + `"}`,
+		`media.processed ` + imageID + ` {"type": "image", "status": "ready", "media_id": "` + imageID + `"}`,
+	}
+	if got := takeOutbox(t, db); !slices.Equal(got, want) {
+		t.Errorf("after Create: outbox = %q, want %q", got, want)
+	}
+
+	for range 2 { // the second call finds the video no longer processing: no second event
+		if _, err := repo.FinishProcessing(ctx, videoID, media.StatusFailed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want = []string{`media.processed ` + videoID + ` {"type": "video", "status": "failed", "media_id": "` + videoID + `"}`}
+	if got := takeOutbox(t, db); !slices.Equal(got, want) {
+		t.Errorf("after FinishProcessing: outbox = %q, want %q", got, want)
+	}
+
+	// A failed insert leaves no event behind.
+	if _, err := repo.Create(ctx, media.Item{ID: videoID, Type: media.TypeVideo, StorageKey: "other", ContentType: "video/mp4",
+		SizeBytes: 1, Status: media.StatusProcessing}); err == nil {
+		t.Fatal("Create with a duplicate ID: want error")
+	}
+	if got := takeOutbox(t, db); len(got) != 0 {
+		t.Errorf("outbox after a failed Create = %q, want empty", got)
 	}
 }

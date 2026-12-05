@@ -18,12 +18,14 @@ type Config struct {
 	DatabaseURL     string
 	KafkaBrokers    []string
 	MinIO           storage.Config
+	FFmpegPath      string
 	ShutdownTimeout time.Duration
 }
 
 const (
 	defaultHTTPAddr        = ":8083"
 	defaultBucket          = "media"
+	defaultFFmpegPath      = "ffmpeg"
 	defaultShutdownTimeout = 10 * time.Second
 )
 
@@ -40,7 +42,11 @@ func Load(getenv func(string) string) (Config, error) {
 			SecretKey: getenv("MINIO_SECRET_KEY"),
 			Bucket:    getenv("MINIO_BUCKET"),
 		},
+		FFmpegPath:      getenv("FFMPEG_PATH"),
 		ShutdownTimeout: defaultShutdownTimeout,
+	}
+	if cfg.FFmpegPath == "" {
+		cfg.FFmpegPath = defaultFFmpegPath
 	}
 	if cfg.HTTPAddr == "" {
 		cfg.HTTPAddr = defaultHTTPAddr

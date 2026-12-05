@@ -8,7 +8,9 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -18,16 +20,24 @@ import (
 	"educator/media/internal/config"
 	"educator/media/internal/media"
 	"educator/media/internal/storage"
+	"educator/media/internal/transcode"
 	"educator/media/migrations"
 	"educator/pkg/health"
 	"educator/pkg/httpx"
 	"educator/pkg/kafka"
 	"educator/pkg/migrate"
+	"educator/pkg/outbox"
 )
 
 const (
 	startupPingTimeout = 5 * time.Second
 	readyCheckTimeout  = 2 * time.Second
+	topicRetryInterval = 5 * time.Second
+	relayInterval      = time.Second
+	relayBatch         = 100
+	consumerGroup      = "media"
+	// Every attempt redoes the whole transcode, so give up sooner than the default 8.
+	consumerAttempts = 3
 )
 
 func main() {
@@ -57,12 +67,22 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	// Fail at startup rather than dead-lettering every video later.
+	ffmpegPath, err := exec.LookPath(cfg.FFmpegPath)
+	if err != nil {
+		return fmt.Errorf("find ffmpeg: %w", err)
+	}
 
 	kcl, err := kafka.NewClient(cfg.KafkaBrokers)
 	if err != nil {
 		return err
 	}
 	defer kcl.Close()
+	consumer, err := kafka.NewConsumer(cfg.KafkaBrokers, consumerGroup, kafka.TopicMediaUploaded)
+	if err != nil {
+		return err
+	}
+	defer consumer.Close()
 
 	// Upload and streaming need both; Kafka carries only async events, so the
 	// service works without it (degraded, not unavailable), as in docs/architecture.md.
@@ -74,16 +94,38 @@ func run(log *slog.Logger) error {
 	if err := ensureBucket(ctx, store); err != nil {
 		return err
 	}
+	// Background workers are stopped and waited for before the deferred client Close
+	// calls run (defers run in reverse), also when run returns early. Not derived from
+	// the signal: on SIGTERM they keep running until the HTTP server has drained, so
+	// events from the last uploads are still published. A transcoding cut short then
+	// leaves its video processing, and the uncommitted event is redelivered on restart.
+	bgCtx, cancelBg := context.WithCancel(context.WithoutCancel(ctx))
+	var bg sync.WaitGroup
+	defer func() { cancelBg(); bg.Wait() }()
+	bg.Go(func() {
+		kafka.EnsureTopicsUntilDone(bgCtx, kcl, log, topicRetryInterval,
+			kafka.TopicMediaUploaded, kafka.TopicMediaProcessed, kafka.DeadLetterTopic(consumerGroup))
+	})
 
 	if err := migrate.Up(ctx, cfg.DatabaseURL, migrations.FS); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
 	}
 	log.Info("database migrations applied")
 
+	// After migrations: both need their tables.
+	repo := media.NewRepository(db)
+	bg.Go(func() { outbox.NewRelay(db, kcl, log, relayInterval, relayBatch).Run(bgCtx) })
+	processor := media.NewProcessor(repo, store, transcode.FFmpeg{Path: ffmpegPath}, log)
+	bg.Go(func() {
+		kafka.Consume(bgCtx, consumer, log, kafka.Options{DeadLetterTopic: kafka.DeadLetterTopic(consumerGroup), MaxAttempts: consumerAttempts}, map[string]kafka.Handler{
+			kafka.TopicMediaUploaded: kafka.HandlerFor(processor.HandleMediaUploaded),
+		})
+	})
+
 	mux := http.NewServeMux()
 	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)
 	resp := httpx.NewResponder(apierr.Map, log)
-	media.NewHandler(media.NewService(store, media.NewRepository(db), log), resp).Register(mux)
+	media.NewHandler(media.NewService(store, repo, log), resp).Register(mux)
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,

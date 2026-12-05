@@ -198,6 +198,7 @@ Upload constraints: max file size 2 GB, accepted types: `video/mp4`, `image/jpeg
 
 | Event | Producer | Consumer | Purpose |
 |-------|----------|----------|---------|
+| `media.uploaded` | Media | Media | A video waits for transcoding; keeps ffmpeg off the request path (consumer group `media`) |
 | `media.processed` | Media | Content | Final status of a media item (images at upload, videos after transcoding or on failure); Content updates `media_cache`. Lesson links are made explicitly via `POST /lessons/:id/media` ([ADR-0006](adr/0006-admin-web-pages.md)) |
 | `lesson.completed` | Core | Content | Content can track completion stats |
 | `user.enrolled` | Content | Core | Core knows which courses the user is in (for progress queries) |
