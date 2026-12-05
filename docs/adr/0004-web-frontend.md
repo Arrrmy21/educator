@@ -1,6 +1,6 @@
 # ADR-0004: Web Frontend — React SPA Served by the Gateway
 
-**Status**: Accepted
+**Status**: Accepted, amended by [ADR-0006](0006-admin-web-pages.md) (admin pages in the same SPA)
 **Date**: 2026-12-04
 
 ## Context

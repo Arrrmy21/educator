@@ -35,8 +35,13 @@
 | 026 | Web UI: catalog, enrollment, lessons | Web / React | 025, 011, 014 | done |
 | 027 | Web UI: progress | Web / React | 026, 016 | done |
 | 028 | Web UI: video player | Web / React | 026, 020 | todo |
+| 029 | Admin read API | Content / Go | 009 | todo |
+| 030 | Lesson media links | Content / Go | 019b, 029 | todo |
+| 031 | Web UI: admin course and lesson editor | Web / React | 025, 029 | todo |
+| 032 | Web UI: admin media upload | Web / React | 031, 018, 030 | todo |
+| 033 | Web UI: authenticated media images | Web / React + Gateway | 026, 020 | todo |
 
-**Parallelism**: Tasks 007 (Content scaffolding), 012 (Kafka), 022 (observability), 023a (logging), and 024 (CI/CD) can all start as soon as 002 is done. Auth chain (003–006) and Content chain (007–011) run in parallel, merging at 008 when admin endpoints need JWT. Web UI tasks (025–028, [ADR-0004](adr/0004-web-frontend.md)) each follow the API they consume; 025 is the first browser-testable milestone.
+**Parallelism**: Tasks 007 (Content scaffolding), 012 (Kafka), 022 (observability), 023a (logging), and 024 (CI/CD) can all start as soon as 002 is done. Auth chain (003–006) and Content chain (007–011) run in parallel, merging at 008 when admin endpoints need JWT. Web UI tasks (025–028, [ADR-0004](adr/0004-web-frontend.md)) each follow the API they consume; 025 is the first browser-testable milestone. Admin pages (029–033, [ADR-0006](adr/0006-admin-web-pages.md)): 029 and 031 can start now, so course and lesson editing works in the browser before any media task; 032 waits for the media pipeline (019b → 030).
 
 ---
 
@@ -280,9 +285,8 @@
 **Acceptance criteria**:
 - [ ] Upload produces `media.uploaded` event to Kafka
 - [ ] Media consumer picks up the event and runs transcoding (from 019a)
-- [ ] On completion, produces `media.processed` event → Content consumes (creates lesson_media link)
-- [ ] Content migration creates `lesson_media` table (id, lesson_id, media_id, sort_order)
-- [ ] Media status updated to `ready` in media_db
+- [ ] Media status updated to `ready` (or `failed`) in media_db
+- [ ] `media.processed` (media ID, type, status; key = media ID) produced through the outbox for every item once its status is final: images right after upload, videos after transcoding or on failure ([ADR-0006](adr/0006-admin-web-pages.md)). Media stores no lesson IDs; linking is Content's job (task 030)
 
 ### Task 020: HLS streaming + enrollment check
 **Service**: Media / Go
@@ -396,3 +400,60 @@
 - [ ] Access token added to playlist and segment requests (`xhrSetup`); refresh on 401
 - [ ] Media with status `processing` shows a placeholder instead of the player
 - [ ] Thumbnails shown in lesson lists
+
+### Task 029: Admin read API
+**Service**: Content / Go
+**Dependencies**: 009
+**Description**: Read endpoints for the admin editor ([ADR-0006](adr/0006-admin-web-pages.md)). The student endpoints show only published courses and lessons, and lesson bodies only to enrolled users.
+**Acceptance criteria**:
+- [ ] `GET /admin/courses` — admin only; all non-deleted courses in any status, newest first, cursor pagination and the list envelope
+- [ ] `GET /admin/courses/{id}` — admin only; the course with all non-deleted lessons (drafts included) in `sort_order`, with lesson bodies and status; 404 `course_not_found` for a missing or deleted course
+- [ ] Reachable at `/api/v1/content/admin/*` through the existing protected gateway location; 401 without a token, 403 for students
+- [ ] Handler and repository tests; requests in `api.http`
+
+### Task 030: Lesson media links
+**Service**: Content / Go
+**Dependencies**: 019b, 029
+**Description**: Content owns which media a lesson shows ([ADR-0006](adr/0006-admin-web-pages.md)). The admin attaches an uploaded media ID to a lesson; Content learns each item's type and status from `media.processed`.
+**Acceptance criteria**:
+- [ ] Migration creates `lesson_media` (lesson_id, media_id, sort_order; one row per lesson and media) and `media_cache` (media_id, type, status)
+- [ ] `POST /lessons/{id}/media` (`{"media_id"}`) — admin only; 404 for a missing or deleted lesson; attaching the same media twice is a 409
+- [ ] `DELETE /lessons/{id}/media/{mediaId}` and a reorder endpoint — admin only
+- [ ] Consumer for `media.processed` upserts `media_cache` (idempotent; failing records go to the DLT per AGENTS.md)
+- [ ] `GET /admin/courses/{id}` and `GET /courses/{id}/content` list each lesson's media (ID, type, status; `processing` while no event has arrived); students see only `ready` media
+- [ ] Unit, repository and consumer tests; requests in `api.http`
+
+### Task 031: Web UI — admin course and lesson editor
+**Service**: Web / React
+**Dependencies**: 025, 029
+**Description**: Create and edit courses and lessons in the browser instead of through the API ([ADR-0006](adr/0006-admin-web-pages.md)).
+**Acceptance criteria**:
+- [ ] Auth context exposes the current user's role; admins see an "Admin" nav link, `/admin/*` routes are guarded for admins and loaded with `React.lazy` (not in the student bundle)
+- [ ] Admin course list (drafts included, status shown, "load more") from `GET /admin/courses`
+- [ ] Create, edit, publish/unpublish and delete a course, with field errors from `validation_failed` and a confirmation before delete
+- [ ] Within a course: add, edit, reorder, publish/unpublish and delete lessons
+- [ ] Lesson text editor with a live preview rendered by the student `LessonContent` component, so admins see what students will see
+- [ ] Loading and error states; tests next to the components with the `fetch` stub
+
+### Task 032: Web UI — admin media upload
+**Service**: Web / React
+**Dependencies**: 031, 018, 030
+**Description**: Upload videos and images from the lesson editor and attach them to the lesson ([ADR-0006](adr/0006-admin-web-pages.md)).
+**Acceptance criteria**:
+- [ ] `api/media.ts` uploads with `XMLHttpRequest`: progress and cancel, access token from `client.ts`, one refresh and re-send on 401
+- [ ] File picker checks type (MP4, JPEG, PNG) and size (2 GB) before sending; server errors (`validation_failed`) are shown too
+- [ ] After upload the file is attached with `POST /lessons/{id}/media`; the lesson's media list shows type and status (`processing`, `ready`, `failed`) and updates without a full reload
+- [ ] Detach and reorder media in the editor
+- [ ] For an attached image, "insert into text" adds `![alt](/api/v1/media/{id}/thumbnail)` at the cursor
+- [ ] Tests for the upload function (progress, cancel, 401 retry) and the editor flow
+
+### Task 033: Web UI — authenticated media images
+**Service**: Web / React + Gateway
+**Dependencies**: 026, 020
+**Description**: Media images need the access token, which `<img>` cannot send ([ADR-0006](adr/0006-admin-web-pages.md)). The lesson renderer fetches them with the token and shows blob URLs.
+**Acceptance criteria**:
+- [ ] `LessonContent` loads `/api/v1/media/...` image sources through the API client (token, refresh on 401) and renders them via `URL.createObjectURL`; other same-origin paths stay plain `<img>`
+- [ ] Blob URLs are revoked when the image leaves the page
+- [ ] Loading placeholder and an alt-text fallback when an image fails
+- [ ] Gateway CSP allows `img-src 'self' data: blob:`; nothing else is loosened
+- [ ] Tests with the `fetch` stub

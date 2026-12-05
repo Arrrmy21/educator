@@ -9,7 +9,7 @@ Educator is a course-based educational platform. Users browse and enroll in cour
 | Persona | Description | Key needs |
 |---------|-------------|-----------|
 | Student | End user consuming courses | Browse courses, watch videos, read content, track progress |
-| Admin | Content creator and platform manager | Create and manage courses, lessons, and media via API |
+| Admin | Content creator and platform manager | Create and manage courses, lessons, and media via the web UI or the API |
 
 ## Core Flows
 
@@ -22,9 +22,9 @@ Educator is a course-based educational platform. Users browse and enroll in cour
 6. Student completes the course.
 
 ### Flow: Create a course (admin)
-1. Admin authenticates via API.
+1. Admin logs in (web UI admin pages or the API; see [ADR-0006](adr/0006-admin-web-pages.md)).
 2. Admin creates a course with metadata.
-3. Admin adds lessons with text/images/video.
+3. Admin adds lessons with text/images/video: uploads a file to Media, then attaches it to the lesson.
 4. Admin publishes the course.
 
 ## Non-Functional Requirements

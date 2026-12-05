@@ -53,6 +53,7 @@ erDiagram
     lessons ||--o{ user_progress : tracked_by
     lessons ||--o{ lesson_media : has
     lesson_media }o--|| media_items : references
+    lesson_media }o--|| media_cache : "status from"
 
     users {
         uuid id PK
@@ -96,6 +97,12 @@ erDiagram
         int sort_order
     }
 
+    media_cache {
+        uuid media_id PK
+        string type
+        string status
+    }
+
     enrollments {
         uuid id PK
         uuid user_id FK
@@ -119,7 +126,7 @@ erDiagram
 | Store | Technology | Owns | Rationale |
 |-------|-----------|------|-----------|
 | core_db | PostgreSQL | users, user_progress | User data and progress are tightly coupled |
-| content_db | PostgreSQL | courses, lessons, enrollments, lesson_media | Content domain owns curriculum, enrollment, and lesson-media links |
+| content_db | PostgreSQL | courses, lessons, enrollments, lesson_media, media_cache | Content domain owns curriculum, enrollment, and lesson-media links; media_cache is its copy of each media item's type and status, fed by `media.processed` |
 | media_db | PostgreSQL | media_items | Media Service owns upload state, processing status, storage keys |
 | Object storage | MinIO | HLS segments, images | S3-compatible, free, handles large binary files |
 | Cache | Redis | Sessions, hot data | Refresh tokens (stored hashed, single-use), frequently accessed course listings, chunk metadata |
@@ -159,12 +166,16 @@ All list endpoints use cursor-based pagination: `?cursor=<opaque>&limit=<n>` (de
 | POST | /courses/:id/lessons | admin | Add a lesson |
 | PUT | /lessons/:id | admin | Update a lesson |
 | DELETE | /lessons/:id | admin | Delete a lesson |
+| GET | /admin/courses | admin | List all non-deleted courses in any status (paginated) |
+| GET | /admin/courses/:id | admin | Get a course with all non-deleted lessons, drafts and bodies included |
+| POST | /lessons/:id/media | admin | Attach an uploaded media item (`{"media_id"}`) to a lesson |
+| DELETE | /lessons/:id/media/:mediaId | admin | Detach a media item from a lesson |
 | POST | /courses/:id/enroll | yes | Enroll in a course |
 | GET | /courses/:id/enrollment | yes | Check enrollment status |
 | GET | /health | no | Liveness check |
 | GET | /ready | no | Readiness check (DB, Kafka connectivity) |
 
-**Lesson content** is plain text with a small Markdown-like subset, rendered by the web UI (`web/src/lessons/format.ts`). Blocks are separated by blank lines: `# Heading`, `## Subheading`, `![alt](/path)` on its own line for an image, and anything else is a paragraph. Nothing is rendered as HTML. Image sources must be same-origin paths (the gateway's CSP allows `img-src 'self'` only); other sources are shown as text.
+**Lesson content** is plain text with a small Markdown-like subset, rendered by the web UI (`web/src/lessons/format.ts`). Blocks are separated by blank lines: `# Heading`, `## Subheading`, `![alt](/path)` on its own line for an image, and anything else is a paragraph. Nothing is rendered as HTML. Image sources must be same-origin paths (the gateway's CSP allows `img-src 'self'` only); other sources are shown as text. Media images (`/api/v1/media/...`) need the access token, so the renderer will fetch them with it and show blob URLs (task 033, [ADR-0006](adr/0006-admin-web-pages.md)).
 
 ### Media Service (`:8083`)
 
@@ -187,7 +198,7 @@ Upload constraints: max file size 2 GB, accepted types: `video/mp4`, `image/jpeg
 
 | Event | Producer | Consumer | Purpose |
 |-------|----------|----------|---------|
-| `media.processed` | Media | Content | Update lesson with media URLs after processing |
+| `media.processed` | Media | Content | Final status of a media item (images at upload, videos after transcoding or on failure); Content updates `media_cache`. Lesson links are made explicitly via `POST /lessons/:id/media` ([ADR-0006](adr/0006-admin-web-pages.md)) |
 | `lesson.completed` | Core | Content | Content can track completion stats |
 | `user.enrolled` | Content | Core | Core knows which courses the user is in (for progress queries) |
 | `course.published` | Content | Core | Core can cache course metadata for progress display |
