@@ -1,0 +1,219 @@
+{
+  "uid": "educator-resources",
+  "title": "Educator resources",
+  "tags": ["educator"],
+  "timezone": "browser",
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "time": {"from": "now-1h", "to": "now"},
+  "templating": {
+    "list": [
+      {
+        "name": "project",
+        "label": "Compose project",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "query": {"query": "label_values(container_cpu_usage_seconds_total, project)", "refId": "project"},
+        "definition": "label_values(container_cpu_usage_seconds_total, project)",
+        "refresh": 2,
+        "current": {"selected": true, "text": "educator", "value": "educator"}
+      },
+      {
+        "name": "service",
+        "label": "Container",
+        "type": "query",
+        "datasource": {"type": "prometheus", "uid": "prometheus"},
+        "query": {"query": "label_values(container_cpu_usage_seconds_total{project=\"$project\"}, service)", "refId": "service"},
+        "definition": "label_values(container_cpu_usage_seconds_total{project=\"$project\"}, service)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "current": {"selected": true, "text": ["All"], "value": ["$__all"]}
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Host (on Docker Desktop: the WSL2 VM, not Windows)",
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 0},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "CPU cores",
+      "gridPos": {"h": 4, "w": 6, "x": 0, "y": 1},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "color": {"mode": "fixed", "fixedColor": "text"}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "count(node_cpu_seconds_total{mode=\"idle\"})", "instant": true}]
+    },
+    {
+      "id": 3,
+      "type": "gauge",
+      "title": "CPU busy",
+      "gridPos": {"h": 4, "w": 6, "x": 6, "y": 1},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 0.7}, {"color": "red", "value": 0.9}]}
+        },
+        "overrides": []
+      },
+      "targets": [{"refId": "A", "expr": "sum(rate(node_cpu_seconds_total{mode!~\"idle|iowait\"}[$__rate_interval])) / count(node_cpu_seconds_total{mode=\"idle\"})"}]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Memory total",
+      "gridPos": {"h": 4, "w": 6, "x": 12, "y": 1},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "bytes", "color": {"mode": "fixed", "fixedColor": "text"}}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "node_memory_MemTotal_bytes", "instant": true}]
+    },
+    {
+      "id": 5,
+      "type": "gauge",
+      "title": "Memory used",
+      "description": "Share of memory that is not available: page cache that can be dropped counts as free.",
+      "gridPos": {"h": 4, "w": 6, "x": 18, "y": 1},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "thresholds": {"mode": "absolute", "steps": [{"color": "green", "value": null}, {"color": "orange", "value": 0.8}, {"color": "red", "value": 0.9}]}
+        },
+        "overrides": []
+      },
+      "targets": [{"refId": "A", "expr": "1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes"}]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "CPU (cores)",
+      "description": "Cores busy (everything but idle and iowait) against the cores the host has.",
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 5},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {"unit": "short", "min": 0},
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "Capacity"}, "properties": [{"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 10]}}, {"id": "custom.fillOpacity", "value": 0}]}
+        ]
+      },
+      "targets": [
+        {"refId": "A", "expr": "sum(rate(node_cpu_seconds_total{mode!~\"idle|iowait\"}[$__rate_interval]))", "legendFormat": "Used"},
+        {"refId": "B", "expr": "count(node_cpu_seconds_total{mode=\"idle\"})", "legendFormat": "Capacity"}
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Memory",
+      "description": "Used = total minus available. When it reaches the total, the kernel's OOM killer stops a container: no container has its own memory limit.",
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 5},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {
+        "defaults": {"unit": "bytes", "min": 0},
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "Capacity"}, "properties": [{"id": "custom.lineStyle", "value": {"fill": "dash", "dash": [10, 10]}}, {"id": "custom.fillOpacity", "value": 0}]}
+        ]
+      },
+      "targets": [
+        {"refId": "A", "expr": "node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes", "legendFormat": "Used"},
+        {"refId": "B", "expr": "node_memory_MemTotal_bytes", "legendFormat": "Capacity"}
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Network (eth0)",
+      "description": "Traffic through the host's own interface: clients, image pulls, downloads. Traffic between containers stays on the Docker bridge and is shown per container below. Virtual interfaces report no link speed, so there is no capacity line.",
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 5},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "Bps", "min": 0}, "overrides": []},
+      "targets": [
+        {"refId": "A", "expr": "rate(container_network_receive_bytes_total{id=\"/\", interface=\"eth0\"}[$__rate_interval])", "legendFormat": "In"},
+        {"refId": "B", "expr": "rate(container_network_transmit_bytes_total{id=\"/\", interface=\"eth0\"}[$__rate_interval])", "legendFormat": "Out"}
+      ]
+    },
+    {
+      "id": 9,
+      "type": "row",
+      "title": "Containers",
+      "gridPos": {"h": 1, "w": 24, "x": 0, "y": 13},
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "CPU (cores)",
+      "description": "Cores used per compose service; 1 = one core fully busy.",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 14},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "short", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service) (rate(container_cpu_usage_seconds_total{project=\"$project\", service=~\"$service\", cpu=\"total\"}[$__rate_interval]))",
+          "legendFormat": "{{service}}"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Memory (working set)",
+      "description": "Memory the kernel counts when it picks a process to kill on OOM, per compose service.",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 14},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "bytes", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service) (container_memory_working_set_bytes{project=\"$project\", service=~\"$service\"})",
+          "legendFormat": "{{service}}"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Network in",
+      "description": "Bytes received per second per compose service, from the host and from other containers.",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 22},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "Bps", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service) (rate(container_network_receive_bytes_total{project=\"$project\", service=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "{{service}}"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Network out",
+      "description": "Bytes sent per second per compose service.",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 22},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "Bps", "min": 0}, "overrides": []},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (service) (rate(container_network_transmit_bytes_total{project=\"$project\", service=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "{{service}}"
+        }
+      ]
+    }
+  ]
+}

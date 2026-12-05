@@ -13,3 +13,26 @@ scrape_configs:
         labels: {service: content}
       - targets: ["media:8083"]
         labels: {service: media}
+
+  # Per-container series get the compose labels as `project` and `service`; containers
+  # outside compose are dropped. The root cgroup (id="/", the host itself) and the
+  # machine_* capacity series are kept.
+  # cAdvisor stamps samples with its own collection time, which it jitters by up to 100%
+  # of its 15s interval; scrape timestamps give rate() a sample every 15s instead.
+  - job_name: containers
+    honor_timestamps: false
+    static_configs:
+      - targets: ["cadvisor:8080"]
+    metric_relabel_configs:
+      - source_labels: [__name__, container_label_com_docker_compose_project, id]
+        regex: "machine_.*;;|container_.*;.+;.*|container_.*;;/"
+        action: keep
+      - regex: container_label_com_docker_compose_(project|service)
+        replacement: $1
+        action: labelmap
+      - regex: container_label_.+
+        action: labeldrop
+
+  - job_name: host
+    static_configs:
+      - targets: ["node-exporter:9100"]

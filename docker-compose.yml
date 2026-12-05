@@ -222,6 +222,47 @@ services:
       - "127.0.0.1:16686:16686"
     restart: unless-stopped
 
+  # CPU, memory and network per container, plus the Docker host's own network (its root
+  # cgroup, id="/"). On Docker Desktop the host is the WSL2 VM, not Windows. Privileged
+  # with host mounts, like Alloy's socket mount: fine locally, not for a shared host.
+  cadvisor:
+    image: ghcr.io/google/cadvisor:v0.61.1
+    command:
+      - --docker_only=true
+      # Fixed 15s, the scrape interval: dynamic housekeeping would refresh idle containers
+      # only every 60s, so most scrapes would repeat a stale value.
+      - --housekeeping_interval=15s
+      - --allow_dynamic_housekeeping=false
+      - --enable_metrics=cpu,memory,network
+      - --store_container_labels=false
+      - --whitelisted_container_labels=com.docker.compose.project,com.docker.compose.service
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /dev/disk:/dev/disk:ro
+    restart: unless-stopped
+
+  # The Docker host's CPU and memory. Not its network: node-exporter would count only its
+  # own container's interfaces, so host network comes from cAdvisor.
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.meminfo
+      - --collector.loadavg
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+    restart: unless-stopped
+
   grafana:
     image: grafana/grafana:13.3.2
     environment:
