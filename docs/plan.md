@@ -40,6 +40,7 @@
 | 031 | Web UI: admin course and lesson editor | Web / React | 025, 029 | done |
 | 032 | Web UI: admin media upload | Web / React | 031, 018, 030 | done |
 | 033 | Web UI: authenticated media images | Web / React + Gateway | 026, 020 | done |
+| 034 | k6 student load scenarios | Load test / k6 (JS) | 016, 021, 033 | done |
 
 **Parallelism**: Tasks 007 (Content scaffolding), 012 (Kafka), 022 (observability), 023a (logging), and 024 (CI/CD) can all start as soon as 002 is done. Auth chain (003–006) and Content chain (007–011) run in parallel, merging at 008 when admin endpoints need JWT. Web UI tasks (025–028, [ADR-0004](adr/0004-web-frontend.md)) each follow the API they consume; 025 is the first browser-testable milestone. Admin pages (029–033, [ADR-0006](adr/0006-admin-web-pages.md)): 029 and 031 can start now, so course and lesson editing works in the browser before any media task; 032 waits for the media pipeline (019b → 030).
 
@@ -459,3 +460,21 @@
 - [x] Loading placeholder and an alt-text fallback when an image fails
 - [x] Gateway CSP allows `img-src 'self' data: blob:`; nothing else is loosened
 - [x] Tests with the `fetch` stub
+
+### Task 034: k6 student load scenarios
+**Service**: Load test / k6 (JavaScript)
+**Dependencies**: 016, 021, 033
+**Description**: Simulate 5, 10 or 50 students at once who read lessons, watch their videos to the end and mark them completed, to get a latency baseline (open question in `requirements.md`). k6 runs in its own `docker run`, not in compose and not in CI, against the gateway on the compose network. It finds the content through the student API, so it works with whatever courses are published locally (created by hand for now). A script resets everyone's progress between runs.
+**Acceptance criteria**:
+- [x] `loadtest/k6/student.js` (helpers in `loadtest/k6/lib/`) runs with `docker run --rm --network educator_default -v <repo>/loadtest/k6:/scripts grafana/k6:<pinned version> run /scripts/student.js`; `BASE_URL` defaults to `http://gateway/api/v1`. No compose, CI or service changes
+- [x] Each VU is one student `loadtest-NNN@loadtest.local`, registered in `setup()` if missing (409 is fine), password from env `LT_PASSWORD` (never in the script). Registration and VU logins are paced under the gateway's auth limit (5 r/s, burst 10), so no run gets a 429
+- [x] Discovery: the VU lists published courses (all pages), opens the course preview, enrolls (201 or 409), loads `/content/courses/{id}/content`, the same requests the web UI makes for these pages. A run with no published course, or no lesson, fails in `setup()` with a clear message
+- [x] Different lessons per VU: all lessons of all published courses form one ordered list; VU n starts at lesson `n mod total` and continues through the next `LESSONS` lessons (env, default 4, wrapping around), so the load spreads over every video
+- [x] Per lesson: `POST /progress` `started`; fetch the lesson's images (thumbnails of attached image media and `/api/v1/media/{id}/thumbnail` links in the text); "read" for a time from the word count (`READ_WPM`, default 200, ±30 % random); watch every attached `ready` video to the end; `POST /progress` `completed`; `GET /users/me/progress/{courseId}`
+- [x] Video playback imitates hls.js: fetch the playlist, parse `#EXTINF` durations and segment names, fetch segments ahead until about `BUFFER_SECONDS` (default 30) are buffered, then keep that buffer while a simulated playhead advances in real time until the last segment. Custom metrics: `video_startup_time` (playlist request to first segment received), `video_stalls` (the playhead reached the end of the buffer)
+- [x] Access tokens are renewed by logging in again before the 15-minute expiry (still within the auth limit), so sessions longer than 15 minutes do not fail with 401
+- [x] Scenarios picked with env `USERS` (5, 10 or 50; other values allowed): each VU runs one session; logins are staggered at the start. `SPEED` (default 1) divides every wait (reading, playback), for quick checks
+- [x] Requests are tagged (`name` per endpoint pattern, not per ID) and thresholds make the run fail when broken: `http_req_failed` < 1 %; p95 < 500 ms for API calls, < 1 s for segments and playlists; `video_stalls` = 0
+- [x] `loadtest/reset-progress.sh` empties `user_progress` in `core_db` and `lesson_completions` in `content_db` through `docker compose exec postgres psql` (credentials from `.env`, never printed); users, courses and enrollments stay. Local use only, said so in the script
+- [x] `loadtest/README.md`: prerequisites (stack running, at least one published course with ready videos and images), how to run each scenario, the env variables, how to reset, where to look in Grafana during a run, and that results on one machine show relative limits only (k6 shares the CPU with the stack). AGENTS.md lists `loadtest/` in the layout and the run command
+- [x] Verified: `k6 inspect` accepts the script; a run with `USERS=5 SPEED=20` passes against a local course with at least one video and one image, every VU completes its lessons (progress shows them completed), and a run after `reset-progress.sh` starts from zero again

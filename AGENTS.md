@@ -14,6 +14,7 @@ pkg/                 # Shared Go code (health, migrate, logging, telemetry, http
 gateway/             # Nginx config + Dockerfile (builds web/ in) — routing, JWT check (auth_request), rate limiting, SPA serving
 web/                 # Web UI: React + TypeScript + Vite SPA, npm
 deploy/              # create-databases.sh, run by the db-init compose service
+loadtest/            # k6 student scenarios (own docker run, not compose or CI), reset-progress.sh
 docs/                # requirements, architecture, ADRs, plan
 ```
 
@@ -97,6 +98,9 @@ The gateway image contains the built web UI and `gateway/nginx.conf`: after chan
 Only the gateway publishes a port for clients. The observability UIs are published on localhost only: Grafana http://localhost:3000 (login `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` from `.env`, applied only when the `grafanadata` volume is first created; Prometheus, Loki and Jaeger data sources are provisioned from `deploy/observability/`), Prometheus http://localhost:9090, Jaeger http://localhost:16686. Grafana Alloy ships the logs of every container of this compose project to Loki (labels `service`, `level`), so in Grafana's Explore use e.g. `{service="media", level="ERROR"}`. Services send traces to `jaeger:4317`/`4318` (OTLP) and are scraped at `<service>:<port>/metrics` on the compose network. The dashboard "Educator resources" shows host CPU and memory against capacity (node-exporter, job `host`) and CPU, memory and network per compose service (cAdvisor, job `containers`, labels `project` and `service`); host network comes from cAdvisor's root cgroup (`id="/"`, interface `eth0`), because node-exporter in a container sees only its own interfaces. On Docker Desktop the host is the WSL2 VM, not Windows. GPU is not monitored: nothing in the stack uses it. The one-shot `db-init` service creates each service's database if it is missing, on every `up`, so a new database also appears on an existing volume; add new ones to its `DATABASES` list in `docker-compose.yml`.
 
 Manual API checks: `api.http` in the repo root (IntelliJ HTTP Client). Add requests for every new endpoint.
+
+Load tests (`loadtest/README.md`): simulated students read lessons, watch videos to the end and mark them completed, against whatever is published locally. With the stack running, from Git Bash:
+`MSYS_NO_PATHCONV=1 docker run --rm --network educator_default -v "$(pwd -W)/loadtest/k6:/scripts" -e LT_PASSWORD=<test password> -e USERS=10 grafana/k6:2.4.0 run /scripts/student.js` (`SPEED=20` for a quick check). `loadtest/reset-progress.sh` deletes every user's progress between runs (local only). When an API the web UI uses for students changes, update `loadtest/k6/lib/api.js` too.
 
 There is no endpoint that creates admins; registration always creates a student. Promote a user locally with:
 `docker compose exec postgres psql -U "$POSTGRES_USER" -d core_db -c "UPDATE users SET role = 'admin' WHERE lower(email) = 'you@example.com'"` (log in again to get a token with the new role).
