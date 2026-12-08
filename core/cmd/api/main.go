@@ -24,6 +24,7 @@ import (
 	"educator/core/internal/enrollment"
 	"educator/core/internal/presence"
 	"educator/core/internal/progress"
+	"educator/core/internal/stats"
 	"educator/core/internal/user"
 	"educator/core/migrations"
 	"educator/pkg/health"
@@ -193,6 +194,7 @@ func run(log *slog.Logger, level *slog.LevelVar) error {
 	auth.NewHandler(authSvc, resp, cfg.RefreshCookieSecure).Register(mux)
 	user.NewHandler(user.NewService(users), resp).Register(mux)
 	presence.NewHandler(presenceSvc, resp).Register(mux)
+	stats.NewHandler(stats.NewService(stats.NewRepository(db)), resp).Register(mux)
 	progressSvc := progress.NewService(course.NewRepository(db), enrollment.NewRepository(db), progress.NewRepository(db))
 	progress.NewHandler(progressSvc, resp).Register(mux)
 

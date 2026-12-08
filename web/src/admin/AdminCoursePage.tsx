@@ -13,6 +13,7 @@ import {
 import { ApiError } from '../api/client'
 import { LoadError, Loading } from '../pages/LoadError'
 import { ConfirmButton } from './ConfirmButton'
+import { CourseStats } from './CourseStats'
 import { actionError, formErrors, validateCourse, validateLesson, type FieldErrors } from './forms'
 import { StatusBadge } from './StatusBadge'
 import { StatusField } from './StatusField'
@@ -102,6 +103,9 @@ export function AdminCoursePage() {
           onConfirm={() => void removeCourse(course.id)}
         />
       </div>
+
+      <h2>Statistics</h2>
+      <CourseStats courseId={course.id} />
 
       <h2>Lessons</h2>
       <LessonList course={course} busy={locked} run={run} />

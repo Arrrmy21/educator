@@ -22,9 +22,29 @@ const ME = 'GET /api/v1/users/me'
 const ADMIN_LIST = 'GET /api/v1/content/admin/courses'
 const ADMIN_COURSE = `GET /api/v1/content/admin/courses/${C1}`
 const STUDENT_LIST = 'GET /api/v1/content/courses'
+const COURSE_STATS = `GET /api/v1/stats/courses/${C1}`
 
 const user = (role: 'student' | 'admin') => ({ id: 'u1', email: `${role}@example.com`, role, created_at: '2026-12-01T00:00:00Z' })
-const asAdmin = { [REFRESH]: () => tokenResponse('t1'), [ME]: () => json(200, user('admin')) }
+const share = (count: number, percent: number) => ({ count, percent })
+const courseStats = (overrides: object = {}) => ({
+  course_id: C1,
+  total_lessons: 2,
+  enrolled: 4,
+  not_started: share(1, 25),
+  in_progress: share(2, 50),
+  completed: share(1, 25),
+  average_completion_percent: 50,
+  lessons: [
+    { lesson_id: 'l1', title: 'Intro', started: share(0, 0), completed: share(2, 50) },
+    { lesson_id: 'l2', title: 'Types', started: share(1, 25), completed: share(1, 25) },
+  ],
+  ...overrides,
+})
+const asAdmin = {
+  [REFRESH]: () => tokenResponse('t1'),
+  [ME]: () => json(200, user('admin')),
+  [COURSE_STATS]: () => json(200, courseStats()),
+}
 const asStudent = { [REFRESH]: () => tokenResponse('t1'), [ME]: () => json(200, user('student')) }
 
 const stamp = '2026-12-05T10:00:00Z'
@@ -674,3 +694,59 @@ function lessonTitles() {
     .queryAllByRole('link')
     .map((l) => l.textContent)
 }
+
+describe('course statistics', () => {
+  it('shows enrollment and progress on the course page', async () => {
+    mockFetch({ ...asAdmin, [ADMIN_COURSE]: () => json(200, detail()) })
+    renderAt(`/admin/courses/${C1}`)
+    const list = await screen.findByLabelText('Course statistics')
+    const pairs = within(list)
+      .getAllByRole('term')
+      .map((dt) => `${dt.textContent}: ${dt.nextElementSibling?.textContent}`)
+    expect(pairs).toEqual([
+      'Enrolled: 4',
+      'Not started: 1 (25%)',
+      'In progress: 2 (50%)',
+      'Completed: 1 (25%)',
+      'Average completion: 50%',
+    ])
+    const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1)
+    expect(rows.map((r) => r.textContent)).toEqual(['Intro0 (0%)2 (50%)', 'Types1 (25%)1 (25%)'])
+    expect(screen.getByRole('progressbar', { name: 'Intro completed' })).toHaveAttribute('value', '50')
+  })
+
+  it('reloads the statistics on request and after an error', async () => {
+    let calls = 0
+    mockFetch({
+      ...asAdmin,
+      [ADMIN_COURSE]: () => json(200, detail()),
+      [COURSE_STATS]: () => (++calls === 1 ? apiError(500, 'internal') : json(200, courseStats({ enrolled: calls }))),
+    })
+    renderAt(`/admin/courses/${C1}`)
+    const user = userEvent.setup()
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load the statistics")
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('2', { selector: 'dd' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(await screen.findByText('3', { selector: 'dd' })).toBeInTheDocument()
+  })
+
+  it("shows each course's figures in the list, asking once per course", async () => {
+    const C2 = 'c2000000-0000-0000-0000-000000000000'
+    const C3 = 'c3000000-0000-0000-0000-000000000000'
+    const stats = (id: string, enrolled: number) => ({ ...courseStats({ course_id: id, enrolled }), lessons: undefined })
+    const f = mockFetch({
+      ...asAdmin,
+      [ADMIN_LIST]: () => json(200, { data: [summary(C1, 'Go basics', 'published'), summary(C2, 'Draft', 'draft')], next_cursor: 'n1' }),
+      [`${ADMIN_LIST}?cursor=n1`]: () => json(200, { data: [summary(C3, 'Later', 'published')], next_cursor: null }),
+      [`GET /api/v1/stats/courses?ids=${C1},${C2}`]: () => json(200, { data: [stats(C1, 4), stats(C2, 0)] }),
+      [`GET /api/v1/stats/courses?ids=${C3}`]: () => json(200, { data: [stats(C3, 9)] }),
+    })
+    renderAt('/admin')
+    expect(await screen.findByText('4 enrolled · 1 (25%) completed · 50% average progress')).toBeInTheDocument()
+    expect(screen.getByText('0 enrolled · 1 (25%) completed · 50% average progress')).toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Load more' }))
+    expect(await screen.findByText('9 enrolled · 1 (25%) completed · 50% average progress')).toBeInTheDocument()
+    expect(f.calls(`GET /api/v1/stats/courses?ids=${C1},${C2}`)).toHaveLength(1)
+  })
+})

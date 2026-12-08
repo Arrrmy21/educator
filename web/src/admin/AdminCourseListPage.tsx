@@ -4,12 +4,15 @@ import { createCourse, listAdminCourses } from '../api/admin'
 import { usePagedList } from '../api/usePagedList'
 import { LoadError, LoadMore, Loading } from '../pages/LoadError'
 import { formErrors, validateCourse, type FieldErrors } from './forms'
+import { StatsLine } from './CourseStats'
 import { StatusBadge } from './StatusBadge'
 import { TextField } from './TextField'
 import { useFocusFirstError } from './useFocusFirstError'
+import { useStatsSummaries } from './useStatsSummaries'
 
 export function AdminCourseListPage() {
   const list = usePagedList(listAdminCourses)
+  const stats = useStatsSummaries(list.items.map((c) => c.id))
 
   return (
     <section className="page">
@@ -27,6 +30,7 @@ export function AdminCourseListPage() {
                   {c.title} <StatusBadge status={c.status} />
                 </strong>
                 {c.description && <span>{c.description}</span>}
+                <StatsLine summary={stats.get(c.id)} />
               </Link>
             </li>
           ))}

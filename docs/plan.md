@@ -489,3 +489,15 @@
 - [x] `GET /stats/online` → `{"students_online": N}`, public at `/api/v1/stats/online` through the gateway; the count is cached 10 s in Core; 503 `unavailable` while Redis is down
 - [x] Web UI shows "N students online" in the top bar on every page, including login and register; refreshed every minute while the tab is visible and at once when it becomes visible again; hidden while loading and on errors
 - [x] Unit tests (throttle, queue, count cache), Redis integration test, handler test, auth test (students only), web tests; request in `api.http`
+
+### Task 036: Admin course statistics
+**Service**: Core / Go + Gateway + Web / React
+**Dependencies**: 016, 031
+**Description**: Admins see how many students enrolled in each course and how far they got. Core already holds copies of the enrollments and published lessons and all progress records, so it computes the figures on read; Content and Media do not change.
+**Acceptance criteria**:
+- [x] `GET /stats/courses/{id}` — admin only: total published lessons, enrolled students, not started / in progress / completed (count and % of enrolled), average completion %, and per lesson the students in progress and completed (count and %); unknown or draft course → zeros; non-UUID → 400
+- [x] `GET /stats/courses?ids=a,b,...` — admin only: the same totals for up to 100 courses in the order asked, duplicates dropped
+- [x] Only students count (admins and deleted users do not); only published lessons count, progress on unpublished ones is ignored; percentages rounded down
+- [x] Gateway: protected `/api/v1/stats/courses` and `/api/v1/stats/courses/` locations; 401 without a token, 403 for students
+- [x] Admin course page shows a "Statistics" section with the totals and a per-lesson table, with Refresh and a retry on errors; the admin course list shows enrolled, completed and average progress per course, fetched once per course as pages load
+- [x] Repository test against PostgreSQL, service, view and handler tests; web tests; requests in `api.http`

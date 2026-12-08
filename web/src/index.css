@@ -367,6 +367,51 @@ progress {
   accent-color: var(--accent);
 }
 
+.stats-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 2rem;
+  margin: 0 0 1rem;
+}
+
+.stats-summary dt {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.stats-summary dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.stats-lessons {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 0.5rem;
+}
+
+.stats-lessons caption {
+  text-align: left;
+  color: var(--muted);
+  padding-bottom: 0.25rem;
+}
+
+.stats-lessons th,
+.stats-lessons td {
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.stats-lessons th[scope='row'] {
+  font-weight: normal;
+}
+
+.course-link > span.stats-line {
+  font-size: 0.9rem;
+}
+
 .course-link.completed {
   border-color: var(--accent);
 }

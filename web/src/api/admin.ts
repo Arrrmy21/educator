@@ -104,3 +104,44 @@ export function reorderMedia(lessonId: string, mediaIds: string[]): Promise<{ me
     auth: true,
   })
 }
+
+// Course statistics come from Core, which has the enrollments and progress.
+
+/** A number of students and its share of the enrolled ones (rounded down). */
+export interface Share {
+  count: number
+  percent: number
+}
+
+export interface CourseStatsSummary {
+  course_id: string
+  /** Published lessons only. */
+  total_lessons: number
+  /** Enrolled students; admins do not count. */
+  enrolled: number
+  not_started: Share
+  in_progress: Share
+  completed: Share
+  average_completion_percent: number
+}
+
+export interface LessonStats {
+  lesson_id: string
+  title: string
+  /** Started and not yet completed. */
+  started: Share
+  completed: Share
+}
+
+export interface CourseStats extends CourseStatsSummary {
+  lessons: LessonStats[]
+}
+
+/** At most 100 IDs per call; courses Core has never seen published come back as zeros. */
+export function listCourseStats(ids: string[]): Promise<{ data: CourseStatsSummary[] }> {
+  return apiRequest<{ data: CourseStatsSummary[] }>(`/stats/courses?ids=${ids.map(encodeURIComponent).join(',')}`, { auth: true })
+}
+
+export function getCourseStats(id: string): Promise<CourseStats> {
+  return apiRequest<CourseStats>(`/stats/courses/${encodeURIComponent(id)}`, { auth: true })
+}

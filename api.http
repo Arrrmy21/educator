@@ -118,6 +118,18 @@ Content-Type: application/json
 
 {"title": "Go basics", "description": "Types, functions and packages", "status": "published"}
 
+### Course statistics (Core) — 200; zeros until students enroll. Unknown IDs are zeros too
+GET {{host}}/stats/courses?ids={{course_id}},00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{access_token}}
+
+### One course's statistics with per-lesson figures — 200
+GET {{host}}/stats/courses/{{course_id}}
+Authorization: Bearer {{access_token}}
+
+### Course statistics without ids — 400 validation_failed
+GET {{host}}/stats/courses
+Authorization: Bearer {{access_token}}
+
 ### ---- Lessons (admin only; uses the course saved by Create course) ----
 
 ### Add lesson without sort_order — 201, appended after the last lesson, draft; saves its id
