@@ -37,12 +37,13 @@ that runs one session and stops.
 | `LESSONS` | 4 | Lessons per student. User n starts at lesson n of the list of all published lessons (all courses, in order) and continues, wrapping around, so users spread over different lessons and videos. |
 | `SPEED` | 1 | Divides every wait (reading, playback). `SPEED=20` for quick checks; at high values playback outruns the downloads and `video_stalls` stops meaning anything. |
 | `READ_WPM` | 200 | Reading speed; the reading pause is the lesson's word count at this speed, ±30 % |
+| `MAX_READ_SECONDS` | 30 | Longest reading pause per lesson (text and images), so long texts do not stretch a run; videos are still watched in full |
 | `BUFFER_SECONDS` | 30 | Seconds of video the player keeps buffered ahead |
 | `MAX_DURATION` | 2h | Hard stop for a run |
 | `BASE_URL` | `http://gateway/api/v1` | API base; the container joins the compose network |
 
-At `SPEED=1` a run lasts as long as the longest session: the reading time plus the full
-length of every video the user watches.
+At `SPEED=1` a run lasts as long as the longest session: the reading time (at most
+`MAX_READ_SECONDS` per lesson) plus the full length of every video the user watches.
 
 ## What one student does
 
@@ -53,7 +54,7 @@ length of every video the user watches.
    waits until Core has seen the enrollment (a Kafka event); loads the course content and
    progress.
 3. Per lesson: `POST /progress` `started`; loads its images (image media, video posters,
-   thumbnail links in the text) in parallel; reads; plays each video like hls.js (playlist,
+   thumbnail links in the text) in parallel; reads (at most `MAX_READ_SECONDS`); plays each video like hls.js (playlist,
    then segments until `BUFFER_SECONDS` are buffered, then one segment as the playhead
    needs it, until the end); `POST /progress` `completed`; reloads the course progress.
 

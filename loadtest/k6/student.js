@@ -12,6 +12,7 @@ import {
   LESSONS,
   MAX_DURATION,
   PASSWORD,
+  MAX_READ_SECONDS,
   READ_WPM,
   SPEED,
   USERS,
@@ -76,7 +77,7 @@ export function setup() {
   if (lessons.length === 0) {
     fail(`no published lessons at ${BASE_URL}: publish a course with at least one published lesson first`)
   }
-  console.log(`${USERS} students, ${lessons.length} lessons, ${LESSONS} lessons per student, speed x${SPEED}`)
+  console.log(`${USERS} students, ${lessons.length} lessons, ${LESSONS} lessons per student, speed x${SPEED}, reading at most ${MAX_READ_SECONDS}s per lesson`)
   // Each VU waits for its login slot, so setup's own auth requests must not use them up.
   sleep(AUTH_INTERVAL_SECONDS * 4)
   return { lessons }
@@ -155,9 +156,10 @@ function studyLesson(client, courseId, lesson) {
   client.courseProgress(courseId)
 }
 
-// readingSeconds is the time to read the text at READ_WPM, ±30 %, divided by SPEED.
+// readingSeconds is the time to read the text at READ_WPM, ±30 %, at most
+// MAX_READ_SECONDS, divided by SPEED.
 function readingSeconds(text) {
   const words = text.split(/\s+/).filter(Boolean).length
   const jitter = 0.7 + Math.random() * 0.6
-  return ((words / READ_WPM) * 60 * jitter) / SPEED
+  return Math.min((words / READ_WPM) * 60 * jitter, MAX_READ_SECONDS) / SPEED
 }

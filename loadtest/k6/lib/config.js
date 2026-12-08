@@ -16,6 +16,8 @@ export const LESSONS = Math.floor(num('LESSONS', 4))
 // Divides every wait (reading, playback), so SPEED=20 runs a session 20 times faster.
 export const SPEED = num('SPEED', 1)
 export const READ_WPM = num('READ_WPM', 200)
+// Upper bound of the reading pause per lesson (text and images); videos still play in full.
+export const MAX_READ_SECONDS = num('MAX_READ_SECONDS', 30)
 export const BUFFER_SECONDS = num('BUFFER_SECONDS', 30)
 export const MAX_DURATION = __ENV.MAX_DURATION || '2h'
 
