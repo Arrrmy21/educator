@@ -513,3 +513,16 @@
 - [x] `loadtest/run-segments.sh n [i]` runs all parts locally in parallel, or one part per machine, passing settings by name only
 - [x] README "Large runs": the key, bulk accounts, splitting, other machines, capacity limits of one machine
 - [x] Verified: limit kept without a key and with a wrong one, skipped with the right key; invalid keys rejected at startup; 1,000 students in 2 parts at 40 logins/s
+
+### Task 038: Traffic metrics and cheaper requests
+**Service**: Gateway + Core / Go + Observability
+**Dependencies**: 021, 023b, 037
+**Description**: The 1,000-student load test showed video is 99.95 % of the bytes and 99.9 % of it comes from the gateway cache, but every video request still costs two internal calls (Core validates the token, Content checks enrollment), and nothing showed cache hits or database load as metrics. Count traffic by cache status, cache the access checks briefly, and compress JSON.
+**Acceptance criteria**:
+- [x] Alloy turns the gateway access log into `gateway_requests_total` and `gateway_response_bytes_total` by API area and cache status; Loki streams unchanged; Prometheus scrapes Alloy
+- [x] `postgres-exporter` (pinned) reports PostgreSQL memory hits vs disk reads and rows scanned vs used per database
+- [x] Grafana dashboard "Educator traffic": cache hit ratio, data from cache, internal checks per client request, PostgreSQL memory hits; requests and bytes by cache status and by API area; Media origin load; internal checks; PostgreSQL per database
+- [x] Core's `/auth/validate` sends `X-Accel-Expires` on success: 60 s, or less so the cache never outlives the token; none on 401
+- [x] The gateway caches positive token, video and image access checks per token (and media) in a tmpfs cache for that time; 401 and 403 are not cached; the combined checks take their lifetime from an uncached token check
+- [x] JSON responses gzipped, except `/api/v1/auth/*`
+- [x] Verified: repeated requests with one token reach Core and Content once; invalid tokens and denials reach them every time; a cached answer expires after 60 s; gzip on JSON and not on auth or video; 1,000-student run compared with Task 037's

@@ -38,6 +38,43 @@ loki.process "json" {
   stage.labels {
     values = {level = ""}
   }
+
+  // Gateway access log -> Prometheus counters (nginx OSS has no metrics for its cache):
+  // gateway_requests_total and gateway_response_bytes_total by API area (the first path
+  // segment after /api/v1: media, content, users, ...) and cache status (HIT, MISS,
+  // EXPIRED, ... or "-" where nothing is cached). Prometheus scrapes them from Alloy.
+  // area and cache become labels only for the metrics and are dropped before Loki, so
+  // the log streams stay as they were.
+  stage.match {
+    selector = "{service=\"gateway\"}"
+
+    stage.regex {
+      expression = "\"[A-Z]+ /api/v1/(?P<area>[a-z]+)[^\"]* HTTP/[0-9.]+\" (?P<status>[0-9]{3}) (?P<bytes>[0-9]+) .* cache=(?P<cache>[^ ]+) rid="
+    }
+    stage.labels {
+      values = {area = "", cache = ""}
+    }
+    stage.metrics {
+      metric.counter {
+        name        = "requests_total"
+        prefix      = "gateway_"
+        description = "Client requests to /api/v1 by API area and gateway cache status"
+        source      = "cache"
+        action      = "inc"
+      }
+      metric.counter {
+        name        = "response_bytes_total"
+        prefix      = "gateway_"
+        description = "Response body bytes sent to clients by API area and gateway cache status"
+        source      = "bytes"
+        action      = "add"
+      }
+    }
+    stage.label_drop {
+      values = ["area", "cache"]
+    }
+  }
+
   forward_to = [loki.write.local.receiver]
 }
 

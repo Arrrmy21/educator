@@ -2,7 +2,9 @@ package auth
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 
 	"educator/core/internal/user"
 	"educator/pkg/httpx"
@@ -13,6 +15,9 @@ const (
 	// The browser sees Core's /auth routes under the gateway's /api/v1 prefix;
 	// scoping the cookie there keeps it off every other request.
 	refreshCookiePath = "/api/v1/auth"
+	// maxValidationCache bounds how long the gateway may reuse a "token valid" answer
+	// (X-Accel-Expires). It is never longer than the token's remaining lifetime.
+	maxValidationCache = 60 * time.Second
 )
 
 // Handler serves the auth endpoints: the public ones and the gateway-internal /auth/validate.
@@ -78,7 +83,20 @@ func (h *Handler) validate(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("X-User-ID", claims.Subject)
 	w.Header().Set("X-User-Role", string(claims.Role))
+	if secs := cacheSeconds(claims, time.Now()); secs > 0 {
+		w.Header().Set("X-Accel-Expires", strconv.Itoa(secs))
+	}
 	w.WriteHeader(http.StatusOK)
+}
+
+// cacheSeconds is how long the gateway may cache this token's validation: at most
+// maxValidationCache, and never past the token's expiry, so caching cannot extend a
+// token's life. Whole seconds rounded down; 0 means do not cache.
+func cacheSeconds(claims *Claims, now time.Time) int {
+	if claims.ExpiresAt == nil {
+		return 0
+	}
+	return max(0, int(min(maxValidationCache, claims.ExpiresAt.Sub(now))/time.Second))
 }
 
 func bearerToken(r *http.Request) (string, bool) {

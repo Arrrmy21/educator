@@ -186,7 +186,7 @@ Upload constraints: max file size 2 GB, accepted types: `video/mp4`, `image/jpeg
 |--------|------|------|-------------|
 | POST | /media/upload | admin | Upload a file (returns media ID, processing is async) |
 | GET | /media/:id | yes | Get media metadata |
-| GET | /media/courses/:courseId/:id/stream/{index.m3u8,seg_NNNNN.ts} | enrolled | Stream video via HLS; the gateway checks enrollment in `courseId` and that the media is on a published lesson of it (Content's `/internal/enrollment-check?media_id=&role=`, `X-Enrollment-Verified`); admins need no enrollment and may play videos of draft lessons of the course (editor preview). Segments are `immutable`, the playlist cached for 60 s; 409 `media_not_ready` while processing |
+| GET | /media/courses/:courseId/:id/stream/{index.m3u8,seg_NNNNN.ts} | enrolled | Stream video via HLS; the gateway checks enrollment in `courseId` and that the media is on a published lesson of it (Content's `/internal/enrollment-check?media_id=&role=`, `X-Enrollment-Verified`); admins need no enrollment and may play videos of draft lessons of the course (editor preview). Segments are `immutable`, the playlist cached for 60 s; 409 `media_not_ready` while processing. The gateway caches a positive access check per token and media item for up to 60 s (never past the token's expiry), so losing access reaches a running video within 60 s |
 | GET | /media/:id/thumbnail | enrolled or admin | Get the image, or the thumbnail of a ready video (`immutable`); the gateway lets admins through, and other users only if enrolled in a course that shows the item on a published lesson (Content's `/internal/media-access`) |
 | GET | /health | no | Liveness check |
 | GET | /ready | no | Readiness check (MinIO, Kafka connectivity) |
@@ -216,7 +216,7 @@ Consumers must be idempotent (upsert by entity ID, not blind insert). Delivery g
 | Failure | Impact | Mitigation |
 |---------|--------|------------|
 | API Gateway down | Total outage — no requests reach any service | Docker restart policy (always), health check probe from external monitor |
-| Core Service down | No auth, no progress tracking | Gateway returns 503; cached JWTs still valid until expiry |
+| Core Service down | No auth, no progress tracking | Gateway returns 503 for new tokens; a token checked in the last minute keeps working until its cached answer expires (at most 60 s, never past the token's expiry) |
 | Content Service down | Can't browse or manage courses | Gateway returns 503; future enhancement: Redis cache for course listings |
 | Media Service down | No video/image delivery | Text content still available; gateway returns 503 for media routes |
 | Kafka down | Async events delayed | Sync paths unaffected; events replayed when Kafka recovers |

@@ -96,3 +96,29 @@ func tamper(token string) string {
 	parts[1] = "eyJyb2xlIjoiYWRtaW4iLCJpc3MiOiJlZHVjYXRvci1jb3JlIiwic3ViIjoidXNlci0xIiwiZXhwIjo0MTAyNDQ0ODAwfQ"
 	return strings.Join(parts, ".")
 }
+
+func TestCacheSeconds(t *testing.T) {
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	exp := func(d time.Duration) *Claims {
+		return &Claims{RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(now.Add(d))}}
+	}
+	tests := []struct {
+		name   string
+		claims *Claims
+		want   int
+	}{
+		{name: "long-lived token: the cap", claims: exp(15 * time.Minute), want: 60},
+		{name: "expires sooner: until expiry", claims: exp(42 * time.Second), want: 42},
+		{name: "partial second rounds down", claims: exp(1500 * time.Millisecond), want: 1},
+		{name: "under a second: not cached", claims: exp(500 * time.Millisecond), want: 0},
+		{name: "already expired", claims: exp(-time.Second), want: 0},
+		{name: "no expiry claim: not cached", claims: &Claims{}, want: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := cacheSeconds(tt.claims, now); got != tt.want {
+				t.Errorf("cacheSeconds = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}

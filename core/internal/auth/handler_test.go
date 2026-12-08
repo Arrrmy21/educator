@@ -391,10 +391,18 @@ func TestValidateEndpoint(t *testing.T) {
 				if gotID != "11111111-1111-1111-1111-111111111111" || gotRole != "admin" {
 					t.Errorf("identity headers = %q, %q", gotID, gotRole)
 				}
+				// The token lives 15 minutes, so the gateway may cache the answer the full 60 s
+				// (59 if the second turned over during the test).
+				if got := resp.Header.Get("X-Accel-Expires"); got != "60" && got != "59" {
+					t.Errorf("X-Accel-Expires = %q, want 60", got)
+				}
 				return
 			}
 			if gotID != "" || gotRole != "" {
 				t.Errorf("401 must not carry identity headers, got %q, %q", gotID, gotRole)
+			}
+			if got := resp.Header.Get("X-Accel-Expires"); got != "" {
+				t.Errorf("a rejection must not be cacheable, X-Accel-Expires = %q", got)
 			}
 			var body map[string]any
 			if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {

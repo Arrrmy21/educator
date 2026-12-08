@@ -11,6 +11,9 @@ services:
     environment:
       # Load tests only (loadtest/README.md); empty keeps the auth limit for everyone.
       LOADTEST_KEY: ${LOADTEST_KEY:-}
+    # The access-check cache's keys contain access tokens: keep it in memory only.
+    tmpfs:
+      - /var/cache/nginx/auth:size=64m
     depends_on:
       - core
       - content
@@ -204,7 +207,8 @@ services:
   # so a recreated container does not re-read every log.
   alloy:
     image: grafana/alloy:v1.22.0
-    command: ["run", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    # Listens on all interfaces so Prometheus can scrape the gateway_* metrics; not published.
+    command: ["run", "--server.http.listen-addr=0.0.0.0:12345", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
     environment:
       # The project name is the directory name unless COMPOSE_PROJECT_NAME is set.
       COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-educator}
@@ -264,6 +268,19 @@ services:
     volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
+    restart: unless-stopped
+
+  # PostgreSQL statistics (memory hits vs disk reads, rows scanned vs fetched) per
+  # database, for the "Educator traffic" dashboard. Same credentials as the services.
+  postgres-exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.18.1
+    environment:
+      DATA_SOURCE_URI: postgres:5432/postgres?sslmode=disable
+      DATA_SOURCE_USER: ${POSTGRES_USER:?set in .env}
+      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:?set in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
   grafana:
