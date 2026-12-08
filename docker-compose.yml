@@ -11,9 +11,10 @@ services:
     environment:
       # Load tests only (loadtest/README.md); empty keeps the auth limit for everyone.
       LOADTEST_KEY: ${LOADTEST_KEY:-}
-    # The access-check cache's keys contain access tokens: keep it in memory only.
+    # The access-check cache's keys contain access tokens: keep it in memory only. Sized
+    # well above its max_size in nginx.conf: a full tmpfs makes every checked request fail.
     tmpfs:
-      - /var/cache/nginx/auth:size=64m
+      - /var/cache/nginx/auth:size=256m
     depends_on:
       - core
       - content
