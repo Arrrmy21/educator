@@ -11,6 +11,7 @@ import { Loading } from './pages/LoadError'
 import { LoginPage } from './pages/LoginPage'
 import { MyCoursesPage } from './pages/MyCoursesPage'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { OnlineCount } from './OnlineCount'
 import { ProfilePage } from './pages/ProfilePage'
 import { RegisterPage } from './pages/RegisterPage'
 
@@ -37,6 +38,7 @@ function TopBar() {
           {isAdmin && <NavLink to="/admin">Admin</NavLink>}
         </nav>
       )}
+      <OnlineCount />
     </header>
   )
 }

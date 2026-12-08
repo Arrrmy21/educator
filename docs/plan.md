@@ -478,3 +478,14 @@
 - [x] `loadtest/reset-progress.sh` empties `user_progress` in `core_db` and `lesson_completions` in `content_db` through `docker compose exec postgres psql` (credentials from `.env`, never printed); users, courses and enrollments stay. Local use only, said so in the script
 - [x] `loadtest/README.md`: prerequisites (stack running, at least one published course with ready videos and images), how to run each scenario, the env variables, how to reset, where to look in Grafana during a run, and that results on one machine show relative limits only (k6 shares the CPU with the stack). AGENTS.md lists `loadtest/` in the layout and the run command
 - [x] Verified: `k6 inspect` accepts the script; a run with `USERS=5 SPEED=20` passes against a local course with at least one video and one image, every VU completes its lessons (progress shows them completed), and a run after `reset-progress.sh` starts from zero again
+
+### Task 035: Online students counter
+**Service**: Core / Go + Gateway + Web / React
+**Dependencies**: 006, 025
+**Description**: Show everyone, logged in or not, how many students are online: students with an authenticated request in the last 5 minutes. Login time alone would not do: the refresh cookie keeps sessions going for days without a new login. Core already checks the token of every authenticated request (the gateway's `auth_request`), so that check records the activity; no client heartbeat.
+**Acceptance criteria**:
+- [x] `/auth/validate` reports each valid student token to `internal/presence` without blocking: at most one write per user per minute per Core instance, queued for a background worker; admins and invalid tokens are not recorded
+- [x] Redis sorted set `presence:students` (member = user ID, score = last seen); entries older than 5 minutes are removed when counting; the key expires when nobody is active
+- [x] `GET /stats/online` → `{"students_online": N}`, public at `/api/v1/stats/online` through the gateway; the count is cached 10 s in Core; 503 `unavailable` while Redis is down
+- [x] Web UI shows "N students online" in the top bar on every page, including login and register; refreshed every minute while the tab is visible and at once when it becomes visible again; hidden while loading and on errors
+- [x] Unit tests (throttle, queue, count cache), Redis integration test, handler test, auth test (students only), web tests; request in `api.http`

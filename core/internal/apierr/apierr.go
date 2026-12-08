@@ -8,6 +8,7 @@ import (
 
 	"educator/core/internal/auth"
 	"educator/core/internal/course"
+	"educator/core/internal/presence"
 	"educator/core/internal/progress"
 	"educator/core/internal/user"
 	"educator/pkg/httpx"
@@ -38,6 +39,8 @@ func Map(err error) (*httpx.Problem, bool) {
 		return &httpx.Problem{Status: http.StatusBadRequest, Code: "validation_failed", Message: "request validation failed", Fields: map[string]string{"cursor": "is invalid"}}, true
 	case errors.Is(err, auth.ErrStoreUnavailable):
 		return &httpx.Problem{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "session service is temporarily unavailable, try again later"}, true
+	case errors.Is(err, presence.ErrUnavailable):
+		return &httpx.Problem{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "online counter is temporarily unavailable"}, true
 	}
 	return nil, false
 }

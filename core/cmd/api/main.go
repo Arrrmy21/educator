@@ -22,6 +22,7 @@ import (
 	"educator/core/internal/config"
 	"educator/core/internal/course"
 	"educator/core/internal/enrollment"
+	"educator/core/internal/presence"
 	"educator/core/internal/progress"
 	"educator/core/internal/user"
 	"educator/core/migrations"
@@ -42,6 +43,11 @@ const (
 	consumerGroup      = "core"
 	relayInterval      = time.Second
 	relayBatch         = 100
+	// A student counts as online for onlineWindow after their last authenticated request.
+	onlineWindow        = 5 * time.Minute
+	onlineTouchInterval = time.Minute
+	onlineCountTTL      = 10 * time.Second
+	onlineQueueSize     = 1024
 )
 
 func main() {
@@ -143,12 +149,23 @@ func run(log *slog.Logger, level *slog.LevelVar) error {
 		})
 	})
 
+	presenceSvc, err := presence.NewService(presence.NewRedisStore(rdb, onlineWindow), presence.Options{
+		Window:        onlineWindow,
+		TouchInterval: onlineTouchInterval,
+		CountTTL:      onlineCountTTL,
+		QueueSize:     onlineQueueSize,
+	}, log)
+	if err != nil {
+		return fmt.Errorf("init presence service: %w", err)
+	}
+	bg.Go(func() { presenceSvc.Run(bgCtx) })
+
 	users := user.NewRepository(db)
 	authSvc, err := auth.NewService(
 		users,
 		auth.NewTokenIssuer([]byte(cfg.JWTSecret), cfg.AccessTokenTTL),
 		auth.NewRedisRefreshStore(rdb),
-		auth.Options{RefreshTTL: cfg.RefreshTokenTTL, BcryptCost: bcrypt.DefaultCost},
+		auth.Options{RefreshTTL: cfg.RefreshTokenTTL, BcryptCost: bcrypt.DefaultCost, Activity: presenceSvc},
 		log,
 	)
 	if err != nil {
@@ -175,6 +192,7 @@ func run(log *slog.Logger, level *slog.LevelVar) error {
 	health.NewHandler(required, optional, readyCheckTimeout, log).Register(mux)
 	auth.NewHandler(authSvc, resp, cfg.RefreshCookieSecure).Register(mux)
 	user.NewHandler(user.NewService(users), resp).Register(mux)
+	presence.NewHandler(presenceSvc, resp).Register(mux)
 	progressSvc := progress.NewService(course.NewRepository(db), enrollment.NewRepository(db), progress.NewRepository(db))
 	progress.NewHandler(progressSvc, resp).Register(mux)
 

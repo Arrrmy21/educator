@@ -196,6 +196,12 @@ button.secondary {
   font-weight: 600;
 }
 
+.online-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
 /* Content pages */
 
 .page {

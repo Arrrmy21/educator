@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -364,4 +365,40 @@ func TestLogout(t *testing.T) {
 			t.Errorf("err = %v, want nil", err)
 		}
 	})
+}
+
+type recordedActivity struct{ ids []string }
+
+func (r *recordedActivity) Seen(userID string) { r.ids = append(r.ids, userID) }
+
+func TestValidateAccessTokenRecordsStudents(t *testing.T) {
+	tests := []struct {
+		name     string
+		role     user.Role
+		tokenTTL time.Duration
+		want     []string
+	}{
+		{name: "student is recorded", role: user.RoleStudent, tokenTTL: time.Minute, want: []string{"u1"}},
+		{name: "admin is not", role: user.RoleAdmin, tokenTTL: time.Minute},
+		{name: "invalid token is not", role: user.RoleStudent, tokenTTL: -time.Minute},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			activity := &recordedActivity{}
+			svc, err := NewService(NewMemStore(), NewTokenIssuer(testSecret, 15*time.Minute), NewMemRefreshStore(),
+				Options{RefreshTTL: time.Hour, BcryptCost: bcrypt.MinCost, Activity: activity},
+				slog.New(slog.NewTextHandler(io.Discard, nil)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			tok, err := NewTokenIssuer(testSecret, tt.tokenTTL).Issue("u1", tt.role)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = svc.ValidateAccessToken(tok.Token)
+			if !slices.Equal(activity.ids, tt.want) {
+				t.Errorf("recorded = %v, want %v", activity.ids, tt.want)
+			}
+		})
+	}
 }

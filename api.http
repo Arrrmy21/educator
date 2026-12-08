@@ -20,6 +20,9 @@ GET {{host}}/media/health
 ### Media Service readiness (media_db and minio required, kafka optional)
 GET {{host}}/media/ready
 
+### Students online in the last 5 minutes (public, cached up to 10 s) — 200 {"students_online": N}
+GET {{host}}/stats/online
+
 ### Register — 201
 POST {{host}}/auth/register
 Content-Type: application/json

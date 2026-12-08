@@ -45,10 +45,18 @@ type RefreshStore interface {
 	Revoke(ctx context.Context, tokenHash string) error
 }
 
+// ActivityRecorder is told about each student whose access token was accepted.
+// Seen must not block: it runs on every authenticated request.
+type ActivityRecorder interface {
+	Seen(userID string)
+}
+
 // Options tunes the Service.
 type Options struct {
 	RefreshTTL time.Duration
 	BcryptCost int
+	// Activity, when set, receives students' token checks (the online counter).
+	Activity ActivityRecorder
 }
 
 // Session is what a successful login or refresh hands to the client.
@@ -187,9 +195,17 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (Session, er
 
 // ValidateAccessToken verifies an access token and returns its claims. It does not
 // hit the database: a token stays valid until it expires (at most the access TTL),
-// even if the user is deleted or their role changes meanwhile.
+// even if the user is deleted or their role changes meanwhile. A valid student
+// token counts as activity for the online counter.
 func (s *Service) ValidateAccessToken(raw string) (*Claims, error) {
-	return s.tokens.Parse(raw)
+	claims, err := s.tokens.Parse(raw)
+	if err != nil {
+		return nil, err
+	}
+	if s.opts.Activity != nil && claims.Role == user.RoleStudent {
+		s.opts.Activity.Seen(claims.Subject)
+	}
+	return claims, nil
 }
 
 // Logout revokes the refresh token. It succeeds without a token and, when the store

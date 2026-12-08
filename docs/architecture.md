@@ -128,7 +128,7 @@ erDiagram
 | content_db | PostgreSQL | courses, lessons, enrollments, lesson_media, media_cache | Content domain owns curriculum, enrollment, and lesson-media links; media_cache is its copy of each media item's type and status, fed by `media.processed` |
 | media_db | PostgreSQL | media_items | Media Service owns upload state, processing status, storage keys |
 | Object storage | MinIO | HLS segments, images | S3-compatible, free, handles large binary files |
-| Cache | Redis | Sessions, hot data | Refresh tokens (stored hashed, single-use), frequently accessed course listings, chunk metadata |
+| Cache | Redis | Sessions, hot data | Refresh tokens (stored hashed, single-use), online students (sorted set `presence:students`, last-seen time per student), frequently accessed course listings, chunk metadata |
 
 ## API Contracts
 
@@ -146,6 +146,7 @@ All list endpoints use cursor-based pagination: `?cursor=<opaque>&limit=<n>` (de
 | POST | /auth/refresh | no | Exchange the refresh-token cookie for a new access token; rotates the cookie |
 | POST | /auth/logout | no | Revoke the refresh token from the cookie and clear the cookie |
 | GET | /users/me | yes | Get current user profile |
+| GET | /stats/online | no | Number of students with an authenticated request in the last 5 minutes (`{"students_online": N}`); 503 while Redis is down |
 | GET | /users/me/progress | yes | Get progress across all courses (paginated), with per-course completion |
 | GET | /users/me/progress/:courseId | yes | Get progress in one enrolled course (403 until Core has seen the enrollment) |
 | POST | /progress | yes | Mark a lesson as started/completed |
