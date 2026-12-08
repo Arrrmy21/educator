@@ -14,7 +14,7 @@ pkg/                 # Shared Go code (health, migrate, logging, telemetry, http
 gateway/             # Nginx config + Dockerfile (builds web/ in) — routing, JWT check (auth_request), rate limiting, SPA serving
 web/                 # Web UI: React + TypeScript + Vite SPA, npm
 deploy/              # create-databases.sh, run by the db-init compose service
-loadtest/            # k6 student scenarios (own docker run, not compose or CI), reset-progress.sh
+loadtest/            # k6 student scenarios (own docker run, not compose or CI), reset-progress.sh, create-users.sh, run-segments.sh
 docs/                # requirements, architecture, ADRs, plan
 ```
 
@@ -100,7 +100,7 @@ Only the gateway publishes a port for clients. The observability UIs are publish
 Manual API checks: `api.http` in the repo root (IntelliJ HTTP Client). Add requests for every new endpoint.
 
 Load tests (`loadtest/README.md`): simulated students read lessons, watch videos to the end and mark them completed, against whatever is published locally. With the stack running, from Git Bash:
-`MSYS_NO_PATHCONV=1 docker run --rm --network educator_default -v "$(pwd -W)/loadtest/k6:/scripts" -e LT_PASSWORD=<test password> -e USERS=10 grafana/k6:2.4.0 run /scripts/student.js` (`SPEED=20` for a quick check). `loadtest/reset-progress.sh` deletes every user's progress between runs (local only). When an API the web UI uses for students changes, update `loadtest/k6/lib/api.js` too.
+`MSYS_NO_PATHCONV=1 docker run --rm --network educator_default -v "$(pwd -W)/loadtest/k6:/scripts" -e LT_PASSWORD=<test password> -e USERS=10 grafana/k6:2.4.0 run /scripts/student.js` (`SPEED=20` for a quick check). `loadtest/reset-progress.sh` deletes every user's progress between runs (local only). Large runs (thousands of students): `loadtest/create-users.sh N` creates the accounts in bulk, the gateway's `LOADTEST_KEY` (load tests only, never production) lets k6 requests with that `X-Loadtest-Key` skip the login rate limit so `LOGIN_RATE` can go above 4, and `loadtest/run-segments.sh` splits k6 into parts for several machines (README "Large runs"). When an API the web UI uses for students changes, update `loadtest/k6/lib/api.js` too.
 
 There is no endpoint that creates admins; registration always creates a student. Promote a user locally with:
 `docker compose exec postgres psql -U "$POSTGRES_USER" -d core_db -c "UPDATE users SET role = 'admin' WHERE lower(email) = 'you@example.com'"` (log in again to get a token with the new role).

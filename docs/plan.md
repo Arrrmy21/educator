@@ -501,3 +501,15 @@
 - [x] Gateway: protected `/api/v1/stats/courses` and `/api/v1/stats/courses/` locations; 401 without a token, 403 for students
 - [x] Admin course page shows a "Statistics" section with the totals and a per-lesson table, with Refresh and a retry on errors; the admin course list shows enrolled, completed and average progress per course, fetched once per course as pages load
 - [x] Repository test against PostgreSQL, service, view and handler tests; web tests; requests in `api.http`
+
+### Task 037: Load tests with thousands of students
+**Service**: Load test / k6 + Gateway
+**Dependencies**: 034
+**Description**: The k6 scenario cannot go much above a thousand simultaneous students: every k6 student shares one IP, and the gateway's auth limit (5/s per IP) allows 4 logins per second; registering accounts through the API takes over 40 minutes for 10,000; and one machine cannot run the stack plus 10,000 VUs. Real students have their own IPs, so the limit is lifted only for load tests that present a secret key, accounts are created in bulk, and k6 runs split over machines.
+**Acceptance criteria**:
+- [x] Gateway: with `LOADTEST_KEY` set (32–100 characters of `A-Za-z0-9_-`), requests with exactly that `X-Loadtest-Key` skip the auth limit; without the variable, or with a missing, empty or wrong header, the limit applies as before; an invalid key stops the gateway at startup; the header is not forwarded to services. Empty by default in compose and `.env.example`, documented as never for production
+- [x] `loadtest/create-users.sh N` creates or updates `loadtest-000` … `loadtest-(N-1)` with `LT_PASSWORD` in one transaction, hashing through Core's own registration (one throwaway account, deleted again); local only; the password is never printed
+- [x] k6: `LOGIN_RATE` (default 4; above 4 requires `LOADTEST_KEY`), the key sent only on auth requests, setup skips registration when the last account can log in, `SLICE=i/n` runs part i of n via execution segments with accounts and login slots unchanged, `sessions_incomplete` = 0 threshold for every run
+- [x] `loadtest/run-segments.sh n [i]` runs all parts locally in parallel, or one part per machine, passing settings by name only
+- [x] README "Large runs": the key, bulk accounts, splitting, other machines, capacity limits of one machine
+- [x] Verified: limit kept without a key and with a wrong one, skipped with the right key; invalid keys rejected at startup; 1,000 students in 2 parts at 40 logins/s

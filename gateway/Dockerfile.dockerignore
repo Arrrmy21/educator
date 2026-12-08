@@ -1,6 +1,7 @@
 # The context is the whole repo; send only what the gateway image uses.
 *
 !gateway/nginx.conf
+!gateway/loadtest-key.sh
 !web
 web/node_modules
 web/dist

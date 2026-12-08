@@ -4,16 +4,20 @@
 import exec from 'k6/execution'
 import { fail, sleep } from 'k6'
 import { Counter } from 'k6/metrics'
-import { Client, register } from './lib/api.js'
+import { Client, canLogIn, register } from './lib/api.js'
 import { playVideo } from './lib/hls.js'
 import {
   AUTH_INTERVAL_SECONDS,
   BASE_URL,
   LESSONS,
+  LOADTEST_KEY,
+  LOGIN_RATE,
+  MAX_LOGIN_RATE_WITHOUT_KEY,
   MAX_DURATION,
   PASSWORD,
   MAX_READ_SECONDS,
   READ_WPM,
+  SLICE,
   SPEED,
   USERS,
   emailFor,
@@ -24,6 +28,8 @@ const ENROLLMENT_SYNC_TIMEOUT_MS = 15000
 
 // Lessons marked completed; fewer than USERS * LESSONS means a session broke off.
 const lessonsCompleted = new Counter('lessons_completed')
+// Sessions that ended before all LESSONS lessons were completed (an error broke them off).
+const sessionsIncomplete = new Counter('sessions_incomplete')
 
 export const options = {
   scenarios: {
@@ -34,6 +40,7 @@ export const options = {
       maxDuration: MAX_DURATION,
     },
   },
+  ...(SLICE && { executionSegment: SLICE.segment, executionSegmentSequence: SLICE.sequence }),
   // Registration is paced by the gateway's auth limit, one user per AUTH_INTERVAL_SECONDS.
   setupTimeout: `${Math.ceil(USERS * AUTH_INTERVAL_SECONDS * 2) + 60}s`,
   thresholds: {
@@ -45,7 +52,9 @@ export const options = {
     video_stalls: ['count==0'],
     video_failures: ['count==0'],
     auth_rate_limited: ['count==0'],
-    lessons_completed: [`count>=${USERS * LESSONS}`],
+    sessions_incomplete: ['count==0'],
+    // A slice runs only part of the students, so only an unsplit run knows the total.
+    ...(!SLICE && { lessons_completed: [`count>=${USERS * LESSONS}`] }),
     checks: ['rate>0.99'],
   },
 }
@@ -54,10 +63,18 @@ export const options = {
 // so each VU can start at a different one.
 export function setup() {
   if (!PASSWORD) fail('LT_PASSWORD is required (at least 8 characters): pass -e LT_PASSWORD=...')
+  if (LOGIN_RATE > MAX_LOGIN_RATE_WITHOUT_KEY && !LOADTEST_KEY) {
+    fail(`LOGIN_RATE above ${MAX_LOGIN_RATE_WITHOUT_KEY} needs LOADTEST_KEY (the gateway's auth limit is 5/s per IP)`)
+  }
 
-  for (let i = 0; i < USERS; i++) {
-    register(emailFor(i))
-    sleep(AUTH_INTERVAL_SECONDS)
+  // Accounts are numbered from 0 and created in order, so if the last one exists, all do.
+  if (canLogIn(emailFor(USERS - 1))) {
+    console.log(`all ${USERS} accounts exist, skipping registration`)
+  } else {
+    for (let i = 0; i < USERS; i++) {
+      register(emailFor(i))
+      sleep(AUTH_INTERVAL_SECONDS)
+    }
   }
 
   const client = new Client(emailFor(0))
@@ -77,15 +94,16 @@ export function setup() {
   if (lessons.length === 0) {
     fail(`no published lessons at ${BASE_URL}: publish a course with at least one published lesson first`)
   }
-  console.log(`${USERS} students, ${lessons.length} lessons, ${LESSONS} lessons per student, speed x${SPEED}, reading at most ${MAX_READ_SECONDS}s per lesson`)
+  console.log(`${USERS} students, ${lessons.length} lessons, ${LESSONS} lessons per student, speed x${SPEED}, reading at most ${MAX_READ_SECONDS}s per lesson, ${LOGIN_RATE} logins/s${SLICE ? `, slice ${SLICE.index}/${SLICE.count}` : ''}`)
   // Each VU waits for its login slot, so setup's own auth requests must not use them up.
   sleep(AUTH_INTERVAL_SECONDS * 4)
   return { lessons }
 }
 
 export default function (data) {
+  // Unique across slices, and interleaved, so every slice starts students at its share
+  // of LOGIN_RATE and each student keeps its account however the run is split.
   const vu = exec.vu.idInTest // 1-based
-  // Logins one AUTH_INTERVAL_SECONDS apart stay under the gateway's auth limit.
   sleep((vu - 1) * AUTH_INTERVAL_SECONDS)
   const client = new Client(emailFor(vu - 1))
   client.login()
@@ -99,12 +117,18 @@ export default function (data) {
   const all = data.lessons
   const start = (vu - 1) % all.length
   const contents = {} // courseId -> course content, loaded once per course like LessonPage
-  for (let i = 0; i < LESSONS; i++) {
-    const { courseId, lessonId } = all[(start + i) % all.length]
-    if (!contents[courseId]) contents[courseId] = openCourse(client, courseId)
-    const lesson = contents[courseId].lessons.find((l) => l.id === lessonId)
-    if (!lesson) throw new Error(`lesson ${lessonId} is no longer in course ${courseId}`)
-    studyLesson(client, courseId, lesson)
+  let studied = 0
+  try {
+    for (let i = 0; i < LESSONS; i++) {
+      const { courseId, lessonId } = all[(start + i) % all.length]
+      if (!contents[courseId]) contents[courseId] = openCourse(client, courseId)
+      const lesson = contents[courseId].lessons.find((l) => l.id === lessonId)
+      if (!lesson) throw new Error(`lesson ${lessonId} is no longer in course ${courseId}`)
+      studyLesson(client, courseId, lesson)
+      studied++
+    }
+  } finally {
+    if (studied < LESSONS) sessionsIncomplete.add(1)
   }
 }
 

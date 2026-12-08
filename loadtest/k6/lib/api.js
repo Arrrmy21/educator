@@ -4,7 +4,7 @@
 import http from 'k6/http'
 import { check, sleep } from 'k6'
 import { Counter } from 'k6/metrics'
-import { AUTH_INTERVAL_SECONDS, BASE_URL, PASSWORD } from './config.js'
+import { AUTH_INTERVAL_SECONDS, BASE_URL, LOADTEST_KEY, PASSWORD } from './config.js'
 
 // Access tokens live 15 minutes; renew with margin for a long video segment loop.
 const TOKEN_MAX_AGE_MS = 13 * 60 * 1000
@@ -19,13 +19,14 @@ const expect = {
   createdOrExists: http.expectedStatuses(201, 409),
   okOrNotEnrolledYet: http.expectedStatuses(200, 403),
   okOrRateLimited: http.expectedStatuses(200, 429),
+  okOrUnauthorizedOrRateLimited: http.expectedStatuses(200, 401, 429),
   createdOrExistsOrRateLimited: http.expectedStatuses(201, 409, 429),
 }
 
 // discardBody drops the response body (segments, images): only status and timings
 // are used, and k6 would otherwise keep every body in memory.
-export function request(method, path, { token, body, name, kind = 'api', expected = expect.ok, discardBody = false } = {}) {
-  const headers = {}
+export function request(method, path, { token, body, name, kind = 'api', expected = expect.ok, discardBody = false, headers: extra = {} } = {}) {
+  const headers = { ...extra }
   if (token) headers.Authorization = `Bearer ${token}`
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   return http.request(method, BASE_URL + path, body === undefined ? null : JSON.stringify(body), {
@@ -36,11 +37,14 @@ export function request(method, path, { token, body, name, kind = 'api', expecte
   })
 }
 
+// Only auth requests are rate limited, so only they carry the load-test key.
+const authHeaders = LOADTEST_KEY ? { 'X-Loadtest-Key': LOADTEST_KEY } : {}
+
 // authRequest retries a 429 from the gateway's auth limit after a pause, so a burst of
 // VUs renewing their tokens at once slows down instead of failing.
 function authRequest(path, email, name, expected, okStatuses) {
   for (let attempt = 1; attempt <= MAX_AUTH_ATTEMPTS; attempt++) {
-    const res = request('POST', path, { body: { email, password: PASSWORD }, name, expected })
+    const res = request('POST', path, { body: { email, password: PASSWORD }, name, expected, headers: authHeaders })
     if (res.status !== 429) {
       check(res, { [`${name} succeeded`]: (r) => okStatuses.includes(r.status) })
       return res
@@ -56,6 +60,13 @@ export function register(email) {
   if (res.status !== 201 && res.status !== 409) {
     throw new Error(`register ${email}: status ${res.status}: ${res.body}`)
   }
+}
+
+// canLogIn reports whether email logs in with LT_PASSWORD (false on 401), so setup can
+// skip registering accounts that loadtest/create-users.sh already made.
+export function canLogIn(email) {
+  const res = authRequest('/auth/login', email, 'POST /auth/login (probe)', expect.okOrUnauthorizedOrRateLimited, [200, 401])
+  return res.status === 200
 }
 
 export class Client {

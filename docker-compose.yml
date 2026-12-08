@@ -8,6 +8,9 @@ services:
       dockerfile: gateway/Dockerfile
     ports:
       - "8080:80"
+    environment:
+      # Load tests only (loadtest/README.md); empty keeps the auth limit for everyone.
+      LOADTEST_KEY: ${LOADTEST_KEY:-}
     depends_on:
       - core
       - content
