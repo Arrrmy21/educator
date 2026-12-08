@@ -9,7 +9,7 @@ Domain-grouped microservices: three business services behind an API gateway, com
 ```mermaid
 graph TD
     Client[Web Browser<br/>React SPA] --> GW[API Gateway<br/>Nginx · serves SPA]
-    GW --> Core[Core Service<br/>auth · users · progress]
+    GW --> Core[Core Service<br/>auth · users · progress · stats]
     GW --> Content[Content Service<br/>courses · lessons]
     GW --> Media[Media Service<br/>upload · streaming]
 
@@ -18,9 +18,7 @@ graph TD
     Media --> PG_Media[(PostgreSQL<br/>media_db)]
     Media --> MinIO[(MinIO)]
 
-    GW --> Redis[(Redis<br/>cache)]
-    Core --> Redis
-    Media --> Redis
+    Core --> Redis[(Redis<br/>refresh tokens · online)]
 
     Core --> Kafka{Kafka}
     Content --> Kafka
@@ -128,7 +126,7 @@ erDiagram
 | content_db | PostgreSQL | courses, lessons, enrollments, lesson_media, media_cache | Content domain owns curriculum, enrollment, and lesson-media links; media_cache is its copy of each media item's type and status, fed by `media.processed` |
 | media_db | PostgreSQL | media_items | Media Service owns upload state, processing status, storage keys |
 | Object storage | MinIO | HLS segments, images | S3-compatible, free, handles large binary files |
-| Cache | Redis | Sessions, hot data | Refresh tokens (stored hashed, single-use), online students (sorted set `presence:students`, last-seen time per student), frequently accessed course listings, chunk metadata |
+| Cache | Redis | Sessions, online presence (Core only) | Refresh tokens (stored hashed, single-use) and online students (sorted set `presence:students`, last-seen time per student): short-lived data with expiry, shared by all Core replicas. Nothing else is cached in Redis; video is cached on the gateway's disk |
 
 ## API Contracts
 
@@ -222,7 +220,7 @@ Consumers must be idempotent (upsert by entity ID, not blind insert). Delivery g
 | Content Service down | Can't browse or manage courses | Gateway returns 503; future enhancement: Redis cache for course listings |
 | Media Service down | No video/image delivery | Text content still available; gateway returns 503 for media routes |
 | Kafka down | Async events delayed | Sync paths unaffected; events replayed when Kafka recovers |
-| Redis down | No caching, no refresh tokens | Services fall back to DB queries; higher latency. Login still returns an access token (no refresh cookie), refresh returns 503, logout clears the cookie but cannot revoke the token |
+| Redis down | No refresh tokens, no online counter | Core keeps running (Redis is an optional readiness check). Login still returns an access token (no refresh cookie), refresh returns 503, logout clears the cookie but cannot revoke the token; `/stats/online` returns 503 and the web UI hides the counter. Other services do not use Redis |
 | PostgreSQL (core_db) down | No auth, no progress | Critical — no mitigation beyond restart/failover |
 | PostgreSQL (content_db) down | No course data | Critical — no mitigation beyond restart/failover |
 | MinIO down | No media storage/streaming | Text content unaffected; uploads and streaming fail |
